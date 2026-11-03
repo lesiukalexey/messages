@@ -2,7 +2,7 @@ import unittest
 import tempfile
 from pathlib import Path
 
-from messages.app import recruiter_keyword_fallback
+from messages.app import recruiter_keyword_fallback, should_react_to_unanswered
 from messages.recruiter_answers import RecruiterAnswers
 
 
@@ -10,6 +10,12 @@ class RecruiterReplyPolicyTest(unittest.TestCase):
     def test_no_confirmed_details_are_not_answered(self) -> None:
         result = recruiter_keyword_fallback("Есть опыт presales?", [])
         self.assertIsNone(result)
+
+    def test_unknown_question_stays_silent_but_acknowledgment_can_get_reaction(self) -> None:
+        plan = {"reply": "", "should_reply": False, "should_react": True}
+        self.assertFalse(should_react_to_unanswered(plan, "Есть опыт AWS?", "Какой опыт AWS?"))
+        self.assertFalse(should_react_to_unanswered(plan, "Есть опыт AWS?", ""))
+        self.assertTrue(should_react_to_unanswered(plan, "Спасибо!", ""))
 
     def test_missing_aws_fact_does_not_create_an_experience_claim(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -293,6 +293,15 @@ def is_direct_question(text: str) -> bool:
     ))
 
 
+def should_react_to_unanswered(plan: dict[str, Any], message: str, learning_question: str) -> bool:
+    """Never react in place of an answer to an unknown question."""
+    if not plan.get("should_react"):
+        return False
+    if learning_question or is_direct_question(message):
+        return False
+    return True
+
+
 def day_only_meeting_invitation(text: str) -> bool:
     day = re.search(
         r"\b(?:сегодня|завтра|послезавтра|today|tomorrow)\b",
@@ -2996,7 +3005,7 @@ async def run() -> None:
                     or (action == "create" and not meeting_booked)
                 )
                 if not plan.get("should_reply", True) and not text_reply_required:
-                    if not plan.get("should_react"):
+                    if not should_react_to_unanswered(plan, event.raw_text, learning_question):
                         store.message_state(settings.account_id, peer_id, event.message.id, "skipped")
                         store.audit(peer_id, "skipped", "responder found no safe contextual reply")
                         return
@@ -3053,17 +3062,14 @@ async def run() -> None:
                     reply = plan["reply"]
                 reply = reply.strip()
                 if not reply:
-                    store.audit(peer_id, "reply_empty_fallback", "reacted with 🤷")
-                    await react_to_incoming(
-                        event,
-                        peer_id,
-                        sender,
-                        category,
-                        session_started_at,
-                        "🤷",
-                    )
+                    store.message_state(settings.account_id, peer_id, event.message.id, "skipped")
+                    store.audit(peer_id, "skipped", "no supported reply")
                     return
                 if reply in REACTION_EMOJIS:
+                    if learning_question or is_direct_question(event.raw_text):
+                        store.message_state(settings.account_id, peer_id, event.message.id, "skipped")
+                        store.audit(peer_id, "skipped", "no supported text answer")
+                        return
                     await react_to_incoming(
                         event, peer_id, sender, category, session_started_at, reply
                     )
