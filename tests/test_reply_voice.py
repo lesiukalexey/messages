@@ -37,6 +37,8 @@ class ReplyVoiceTest(unittest.TestCase):
             "В моём профиле указан опыт работы с AWS.",
             "Алексей имеет опыт разработки.",
             "Alexey has backend experience.",
+            "Не помню точную дату.",
+            "Сейчас точно не скажу.",
             "The candidate has relevant experience.",
         ):
             with self.subTest(reply=reply):
@@ -49,7 +51,6 @@ class ReplyVoiceTest(unittest.TestCase):
             "Я работал с AWS и презентовал технические решения.",
             "Я не работал в presales.",
             "I have not worked in presales.",
-            "Не помню точную дату.",
             "Я обновлю резюме.",
             "Да, этот ответ подготовлен с помощью ИИ.",
         ):
@@ -90,13 +91,13 @@ class ReplyVoiceTest(unittest.TestCase):
                     for prompt in responder.prompts:
                         self.assertIn(REPLY_VOICE_POLICY, prompt)
 
-    def test_invalid_or_failed_repair_still_answers_in_first_person(self):
+    def test_invalid_or_failed_repair_suppresses_unsupported_answer(self):
         bad = "В резюме не указан опыт AWS."
         for repair in (bad, "", RuntimeError("unavailable")):
             with self.subTest(repair=repr(repair)):
                 responder = ScriptedResponder([repair])
                 result = asyncio.run(responder._check_reply_voice("test", "Есть опыт AWS?", bad, "medium"))
-                self.assertEqual(result, "Сейчас не могу точно ответить на этот вопрос.")
+                self.assertEqual(result, "")
                 self.assertFalse(needs_reply_voice_repair(result))
 
     def test_valid_reply_requires_no_extra_model_call(self):
@@ -106,7 +107,7 @@ class ReplyVoiceTest(unittest.TestCase):
         self.assertEqual(result, reply)
         self.assertEqual(responder.prompts, [])
 
-    def test_plan_answers_missing_fact_while_queuing_learning_question(self):
+    def test_plan_skips_missing_fact_while_queuing_learning_question(self):
         responder = ScriptedResponder([json.dumps({
             "reply": "", "should_reply": False,
             "learn_question": "Какой у меня опыт presales?",
@@ -115,11 +116,11 @@ class ReplyVoiceTest(unittest.TestCase):
             "test", "recruiters", [], "Есть опыт presales?",
             datetime.now(ZoneInfo("Europe/Kyiv")), "",
         ))
-        self.assertTrue(result["should_reply"])
-        self.assertEqual(result["reply"], "Сейчас не могу точно ответить на этот вопрос.")
+        self.assertFalse(result["should_reply"])
+        self.assertEqual(result["reply"], "")
         self.assertEqual(result["learn_question"], "Какой у меня опыт presales?")
 
-    def test_external_api_answers_even_if_model_leaves_missing_fact_unanswered(self):
+    def test_external_api_skips_missing_fact_and_queues_learning_question(self):
         for platform in ("djinni", "linkedin"):
             with self.subTest(platform=platform):
                 api = object.__new__(ReplyAPI)
@@ -138,8 +139,8 @@ class ReplyVoiceTest(unittest.TestCase):
                     thread_id="thread", message_id="message",
                 )
                 result = asyncio.run(api._prepare_reply(event, answers, store, platform=platform))
-                self.assertEqual(result["outcome"], "reply")
-                self.assertEqual(result["reply_text"], "Сейчас не могу точно ответить на этот вопрос.")
+                self.assertEqual(result["outcome"], "owner_attention")
+                self.assertEqual(result["reply_text"], "")
                 self.assertTrue(result["learning_question_queued"])
                 store.enqueue_learning_question.assert_called_once()
 

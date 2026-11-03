@@ -92,7 +92,11 @@ Google Calendar is used for availability checks and agreed meeting events. The
 assistant checks free/busy before saying a time is available. When asked when
 Alexey is free, it reuses a date established in recent chat context and offers
 up to three calendar-verified slots between 09:00 and 22:00 local time for that
-day. It creates a private event
+day. For any request about a meeting or Alexey's convenient time, never propose
+or confirm a time earlier than two hours after the conversation message was
+received; use the message timestamp as the reference and check the calendar
+before proposing a slot. This two-hour minimum applies even when the other
+person asks to start immediately. It creates a private event
 only when the conversation clearly confirms a meeting; event
 creation is idempotent per incoming Telegram message. It does not invite
 attendees or disclose other event details. Default duration is 60 minutes for
@@ -157,12 +161,10 @@ from an empty temporary working directory. A separate Zen API key is not used.
 
 Personal replies in Telegram, Djinni, and LinkedIn use the same first-person
 voice rules, including calendar composition, language correction, and rephrasing.
-Missing personal facts still receive a natural first-person uncertainty or a
-specific clarification, while the missing question can be queued privately for
-Alexey. Replies must not describe what a resume, profile, or internal context
+Unsupported personal facts are omitted from replies, while the missing question can be queued privately for Alexey. Replies must not describe what a resume, profile, or internal context
 contains or lacks. A conservative output check repairs recognized source
 commentary and third-person owner descriptions once; if that repair fails, it
-uses a short first-person uncertainty instead of the invalid draft. Requested
+suppresses the invalid draft. Requested
 CV links and confirmed personal facts remain allowed.
 
 To send missing factual questions to Alexey, set the BotFather token for

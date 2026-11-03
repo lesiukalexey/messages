@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -11,6 +11,15 @@ from zoneinfo import ZoneInfo
 FREEBUSY_SCOPE = "https://www.googleapis.com/auth/calendar.events.freebusy"
 EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned"
 SCOPES = [FREEBUSY_SCOPE, EVENTS_SCOPE]
+
+
+def meeting_too_soon(start: str, received_at: datetime, timezone: ZoneInfo) -> bool:
+    proposed = datetime.fromisoformat(start)
+    if proposed.tzinfo is None:
+        proposed = proposed.replace(tzinfo=timezone)
+    if received_at.tzinfo is None:
+        received_at = received_at.replace(tzinfo=timezone)
+    return proposed.astimezone(UTC) < received_at.astimezone(UTC) + timedelta(hours=2)
 
 
 class GoogleCalendar:
@@ -252,6 +261,8 @@ class GoogleCalendar:
             if earliest.tzinfo
             else earliest.replace(tzinfo=self.timezone)
         )
+        if earliest >= day_end:
+            return []
         cursor = max(day_start, earliest)
         minutes = cursor.hour * 60 + cursor.minute + bool(cursor.second or cursor.microsecond)
         cursor = datetime.combine(day, time.min, self.timezone) + timedelta(

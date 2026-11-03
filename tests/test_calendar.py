@@ -89,5 +89,20 @@ class ExistingContactMeetingTest(unittest.TestCase):
             store.connection.close()
 
 
+class MeetingLeadTimeTest(unittest.TestCase):
+    def test_two_hour_boundary_uses_message_timestamp(self):
+        from zoneinfo import ZoneInfo
+        from messages.calendar import meeting_too_soon
+        zone = ZoneInfo('Europe/Kyiv')
+        received = datetime.fromisoformat('2026-09-30T10:00:00+03:00')
+        self.assertTrue(meeting_too_soon('2026-09-30T11:59:59+03:00', received, zone))
+        self.assertFalse(meeting_too_soon('2026-09-30T12:00:00+03:00', received, zone))
+
+    def test_next_day_earliest_does_not_offer_prior_day(self):
+        from datetime import date
+        calendar = GoogleCalendar(Path('/unused'), 'Europe/Kyiv')
+        self.assertEqual(calendar.available_slots(date(2026, 9, 30), 30, datetime.fromisoformat('2026-10-01T01:00:00+03:00')), [])
+
+
 if __name__ == "__main__":
     unittest.main()

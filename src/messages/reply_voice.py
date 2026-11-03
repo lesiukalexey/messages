@@ -2,7 +2,6 @@
 
 import re
 
-from .language import expected_reply_language
 
 
 REPLY_VOICE_POLICY = """Write personal answers as Alexey speaking directly to the contact in natural first person.
@@ -15,11 +14,10 @@ and rewrite those facts in first person. Sending a requested CV link or discussi
 request to edit a CV is allowed; do not append an assessment of its contents.
 Describe supported responsibilities concretely. Do not label them as merely adjacent experience,
 infer a formal job title, or turn an absent fact into a claim that I lack that experience.
-Even when a personal fact is unconfirmed, answer the question in first person. Give supported
-details, then express any remaining uncertainty naturally or ask one specific useful clarification.
-For example, “Точный срок сейчас не назову” is allowed; “В резюме срок не указан” is not.
-Never explain uncertainty by missing profile data. Do not invent facts or turn missing information
-into a claim that I have no experience. Missing personal facts alone must not cause silence.
+Silently omit questions or parts of questions whose answers are unknown. Never use uncertainty
+placeholders such as “не знаю”, “не помню”, “сейчас точно не скажу”, “точный срок сейчас не назову”,
+or “I don't know”. Do not ask the contact for Alexey's missing personal facts. Answer only supported
+parts; if nothing remains, return an empty reply. Never invent personal experience or numbers.
 Do not announce automation unprompted. If directly asked whether AI or a bot wrote the reply,
 answer truthfully. Before returning, remove any source commentary and check first-person voice.
 """
@@ -55,11 +53,15 @@ def needs_reply_voice_repair(reply: str) -> bool:
         _SOURCE_COMMENTARY.search(reply)
         or _SOURCE_ATTRIBUTION.search(reply)
         or _THIRD_PERSON_OWNER.search(reply)
+        or re.search(
+            r"не знаю|не помню|(?:сейчас\s+)?(?:точно\s+)?не (?:скажу|назову)|"
+            r"не (?:могу|хочу) [^.!?\n]{0,60}(?:ответить|назвать|называть)|"
+            r"\bI (?:don't know|can't (?:recall|remember|give a precise answer))\b",
+            reply, re.IGNORECASE,
+        )
     )
 
 
 def uncertain_personal_reply(incoming_message: str) -> str:
-    """Keep an answer personal when no more specific safe wording is available."""
-    if expected_reply_language(incoming_message) == "English":
-        return "I can't give a precise answer right now."
-    return "Сейчас не могу точно ответить на этот вопрос."
+    """Suppress a reply when no supported answer is available."""
+    return ""

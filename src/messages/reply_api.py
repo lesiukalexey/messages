@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from .calendar import GoogleCalendar
+from .calendar import GoogleCalendar, meeting_too_soon
 from .config import Settings
 from .language import check_reply_language
 from .llm import Responder
@@ -398,7 +398,7 @@ class ReplyAPI:
                 if not isinstance(duration, int) or not 5 <= duration <= 720:
                     raise ValueError("meeting duration is outside the allowed range")
                 begins, ends = self.calendar.parse_interval(start, duration, self.calendar.timezone)
-                if begins.hour < 9 or ends.date() != begins.date():
+                if meeting_too_soon(start, now, self.calendar.timezone) or begins.hour < 9 or ends.date() != begins.date():
                     calendar_status = "unavailable"
                     calendar_result = "QUIET_HOURS_BLOCKED; no time was confirmed."
                 else:

@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import pymysql
 from telethon import TelegramClient, events, functions, types, utils
 
-from .calendar import GoogleCalendar
+from .calendar import GoogleCalendar, meeting_too_soon
 from .config import Settings
 from .chatrole_runtime import load_game as load_chatrole_game
 from .game_routing import selected_game_folder
@@ -184,7 +184,7 @@ def recruiter_keyword_fallback(message: str, answers: list[dict[str, str]]) -> d
     if not lines:
         if not is_direct_question(message):
             return None
-        lines.append(uncertain_personal_reply(message))
+        return None
     return {
         "reply": "\n".join(lines),
         "should_reply": True,
@@ -2709,7 +2709,7 @@ async def run() -> None:
                                 calendar.available_slots,
                                 target_day,
                                 duration,
-                                now,
+                                (event.message.date or now) + timedelta(hours=2),
                             )
                             availability_reply = safe_availability_reply(
                                 event.raw_text, slots, target_day, now.date()
@@ -2757,6 +2757,10 @@ async def run() -> None:
                             "TIME_UNRESOLVED; availability is unknown and no time was confirmed. "
                             "Ask only for the missing date or time based on recent context."
                         )
+                    elif meeting_too_soon(start, event.message.date or now, ZoneInfo(settings.timezone)):
+                        calendar_result = "QUIET_HOURS_BLOCKED; no time was confirmed."
+                        availability_reply = quiet_hours_reply(event.raw_text)
+                        store.audit(peer_id, "calendar_too_soon", "requested interval")
                     elif interval_overlaps_quiet_hours(start, duration, settings.timezone):
                         calendar_result = (
                             "QUIET_HOURS_BLOCKED; do not check or create this meeting. "
