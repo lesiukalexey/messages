@@ -208,6 +208,7 @@ the selected profile YAML under the shared file lock.
   "thread_id": "thread-id",
   "message_id": "message-id",
   "recruiter_name": "Recruiter",
+  "incoming_speaker": "recruiter",
   "vacancy_context": "Backend engineer role",
   "history": [
     {"speaker": "recruiter", "text": "Are you available for an interview?"},
@@ -219,7 +220,10 @@ the selected profile YAML under the shared file lock.
 
 History is required and may contain up to 100 recruiter/candidate turns, oldest first.
 Include every available turn from the thread; the API passes this conversation context
-to the reply model. The HTTP request size limit still applies. Repeated profile/thread/
+to the reply model. Set `incoming_speaker` to `candidate` when the latest thread message
+was sent by Alexey; the API stores a `no_reply` decision and skips reply generation. The
+field defaults to `recruiter` for older callers, so integrations should pass the actual
+sender to suppress replies to Alexey's own latest message. The HTTP request size limit still applies. Repeated profile/thread/
 message keys return the saved decision; reusing a key with different content is
 rejected. A successful response includes `version`, `outcome` (`reply`,
 `owner_attention`, or `no_reply`), `reply_text`,

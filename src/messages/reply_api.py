@@ -121,6 +121,9 @@ def _event_payload(payload: Any, settings: Settings) -> dict[str, Any]:
     thread_id = _identifier(payload.get("thread_id"), "thread_id")
     message_id = _identifier(payload.get("message_id"), "message_id")
     incoming = _bounded_text(payload.get("incoming_message"), "incoming_message", 8_000, required=True)
+    incoming_speaker = payload.get("incoming_speaker", "recruiter")
+    if not isinstance(incoming_speaker, str) or incoming_speaker not in {"recruiter", "candidate"}:
+        raise ValueError("incoming_speaker must be recruiter or candidate")
     vacancy_context = _bounded_text(payload.get("vacancy_context", ""), "vacancy_context", 12_000)
     recruiter_name = _bounded_text(payload.get("recruiter_name", ""), "recruiter_name", 200)
     if "history" not in payload:
@@ -150,6 +153,7 @@ def _event_payload(payload: Any, settings: Settings) -> dict[str, Any]:
         "thread_id": thread_id,
         "message_id": message_id,
         "incoming_message": incoming,
+        "incoming_speaker": incoming_speaker,
         "vacancy_context": vacancy_context,
         "recruiter_name": recruiter_name,
         "history": history,
@@ -200,7 +204,7 @@ class ReplyAPI:
             key: event[key]
             for key in (
                 "profile_id", "persona_id", "thread_id", "message_id", "incoming_message",
-                "vacancy_context", "recruiter_name", "history",
+                "incoming_speaker", "vacancy_context", "recruiter_name", "history",
             )
         }
         request_hash = hashlib.sha256(
@@ -221,6 +225,23 @@ class ReplyAPI:
                 return 409, {"error": "idempotency key was reused with different content", "retryable": False}
             if state == "processing":
                 return 409, {"error": "request with this idempotency key is processing", "retryable": True}
+
+            # Job Apply may report the latest thread message even when Alexey sent it.
+            # Never generate another reply to our own latest message.
+            if event["incoming_speaker"] == "candidate":
+                response = {
+                    "version": "v1",
+                    "outcome": "no_reply",
+                    "reply_text": "",
+                    "learning_question_queued": False,
+                    "calendar_status": "none",
+                }
+                response_json = json.dumps(response, ensure_ascii=False, separators=(",", ":"))
+                store.finish_integration_request(
+                    platform, account_id, profile_id, thread_id, message_id, response_json
+                )
+                store.audit(None, "external_reply_suppressed", "latest message is candidate-authored")
+                return 200, response
 
             try:
                 try:
