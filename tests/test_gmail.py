@@ -142,6 +142,43 @@ class GmailWorkerTest(unittest.TestCase):
         self.assertNotEqual(response['reply_text'], 'Yes, right now.')
         self.assertIn('TIME_UNRESOLVED', api.responder.compose_with_calendar_result.await_args.kwargs['calendar_result'])
 
+    def test_recruiter_message_uses_real_reply_pipeline_and_persistent_decision(self):
+        directory = Path(self.tmp.name)
+        profile = directory / 'external-form-fields.yaml'
+        profile.write_text('persona_id: alexey-lesiuk\nvalues: {}\n', encoding='utf-8')
+        settings = SimpleNamespace(
+            reply_api_token='', reply_api_persona_id='alexey-lesiuk',
+            database_path=directory / 'assistant.sqlite3', google_token_file=directory / 'calendar.json',
+            timezone='Europe/Kyiv', google_calendar_ids=('primary',),
+            job_apply_profiles={ACCOUNT: profile}, job_apply_telegram_accounts={},
+            category_answers_dir=directory / 'answers', default_model='gpt-6-luna')
+        responder = SimpleNamespace(
+            _run=AsyncMock(return_value='{"classification": "recruiter"}'),
+            plan=AsyncMock(return_value={'reply': 'Thank you for the opportunity.',
+                'should_reply': True, 'calendar_action': 'none', 'learn_question': None}))
+        with patch('messages.reply_api.Responder', return_value=responder):
+            api = ReplyAPI(settings, internal=True)
+        self.mail['internalDate'] = str(int(datetime.now(UTC).timestamp() * 1000))
+        asyncio.run(process(self.gmail, self.state, api, 'incoming', 'thread', 'pending'))
+        self.assertEqual(self.status(), 'sent')
+        self.assertEqual(responder._run.await_count, 1)
+        self.assertEqual(responder.plan.await_count, 1)
+        self.assertEqual(responder.plan.await_args.kwargs['platform'], 'gmail')
+        sent = message_from_bytes(base64.urlsafe_b64decode(self.gmail.send.call_args.args[0]['raw']))
+        self.assertIn('Thank you for the opportunity.', sent.get_payload(decode=True).decode())
+        db = api._new_store()
+        try:
+            row = db.connection.execute('SELECT platform, status FROM integration_requests').fetchone()
+            self.assertEqual((row['platform'], row['status']), ('gmail', 'complete'))
+        finally:
+            db.close()
+
+    def test_plain_text_respects_message_charset(self):
+        message = mail()
+        message['payload']['headers'].append({'name': 'Content-Type', 'value': 'text/plain; charset=windows-1251'})
+        message['payload']['body']['data'] = base64.urlsafe_b64encode('Здравствуйте, есть вакансия'.encode('windows-1251')).decode()
+        self.assertEqual(body_text(message), 'Здравствуйте, есть вакансия')
+
     def test_html_only_message_and_list_mail(self):
         message = mail()
         message['payload']['mimeType'] = 'text/html'

@@ -13,7 +13,7 @@ import re
 import sqlite3
 import time
 from datetime import UTC, datetime
-from email.message import EmailMessage
+from email.message import EmailMessage, Message
 from email.utils import parseaddr
 from html.parser import HTMLParser
 from pathlib import Path
@@ -63,7 +63,16 @@ def _body(part: dict[str, Any], kind: str) -> str:
         data = part.get('body', {}).get('data', '')
         if data:
             try:
-                return base64.urlsafe_b64decode(data + '=' * (-len(data) % 4)).decode('utf-8', errors='replace')
+                raw = base64.urlsafe_b64decode(data + '=' * (-len(data) % 4))
+                part_headers = {h.get('name', '').lower(): h.get('value', '')
+                                for h in part.get('headers', [])}
+                content_type = Message()
+                content_type['Content-Type'] = part_headers.get('content-type', '')
+                charset = content_type.get_content_charset() or 'utf-8'
+                try:
+                    return raw.decode(charset, errors='replace')
+                except LookupError:
+                    return raw.decode('utf-8', errors='replace')
             except (ValueError, TypeError):
                 return ''
     for child in part.get('parts', []):
