@@ -176,12 +176,21 @@ class Gmail:
         response = self.service.users().messages().list(userId='me', labelIds=['SENT'], q='rfc822msgid:' + outgoing_id(message_id)[1:-1], maxResults=1).execute()
         return bool(response.get('messages'))
 
-    def reply_text(self, message_id: str) -> str:
+    def reply_text(self, message_id: str, thread_id: str | None = None) -> str:
         page = self.service.users().messages().list(
             userId='me', labelIds=['SENT'],
             q='rfc822msgid:' + outgoing_id(message_id)[1:-1], maxResults=1).execute()
         matches = page.get('messages', [])
         if not matches:
+            # Gmail may replace the supplied Message-ID on delivery.
+            if thread_id:
+                thread = self.thread(thread_id)
+                original = next((m for m in thread if m['id'] == message_id), None)
+                reference = headers(original).get('message-id') if original else None
+                replies = [m for m in thread if 'SENT' in m.get('labelIds', [])
+                           and reference and headers(m).get('in-reply-to', '').strip() == reference.strip()]
+                if len(replies) == 1:
+                    return body_text(replies[0], limit=None)
             raise LookupError('sent reply is not yet visible')
         message = self.service.users().messages().get(
             userId='me', id=matches[0]['id'], format='full').execute()
@@ -283,7 +292,7 @@ async def notify_replies(gmail: Gmail, state: MailState, notifier: ReplyNotifier
             message = next(item for item in thread if item['id'] == message_id)
             h = headers(message)
             recipient = parseaddr(h.get('reply-to') or h.get('from', ''))[1]
-            reply = await asyncio.to_thread(gmail.reply_text, message_id)
+            reply = await asyncio.to_thread(gmail.reply_text, message_id, thread_id)
             if not reply:
                 raise LookupError('sent reply body is empty')
             text = (f'📧 Отправлен ответ по почте\nЯщик: {ACCOUNT}\n'

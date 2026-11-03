@@ -179,6 +179,18 @@ class GmailWorkerTest(unittest.TestCase):
             q='rfc822msgid:' + outgoing_id('incoming')[1:-1], maxResults=1)
         messages.get.assert_called_once_with(userId='me', id='our-sent', format='full')
 
+    def test_reply_text_falls_back_to_unambiguous_thread_reply(self):
+        gmail = object.__new__(Gmail)
+        gmail.service = Mock()
+        gmail.service.users.return_value.messages.return_value.list.return_value.execute.return_value = {}
+        sent = mail('our-sent', sender=ACCOUNT, text='Actual delivered reply', labels=['SENT'],
+                    extra=[{'name': 'In-Reply-To', 'value': '<original@example.com>'}])
+        gmail.thread = Mock(return_value=[self.mail, sent])
+        self.assertEqual(gmail.reply_text('incoming', 'thread'), 'Actual delivered reply')
+        gmail.thread.return_value = [self.mail, sent, dict(sent, id='manual-reply')]
+        with self.assertRaises(LookupError):
+            gmail.reply_text('incoming', 'thread')
+
     def test_failed_mail_send_does_not_queue_notification(self):
         self.gmail.send.side_effect = TimeoutError()
         with self.assertRaises(TimeoutError):
