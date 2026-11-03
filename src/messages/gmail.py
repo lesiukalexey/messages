@@ -12,6 +12,7 @@ import os
 import re
 import sqlite3
 import time
+import urllib.request
 from datetime import UTC, datetime
 from email.message import EmailMessage, Message
 from email.utils import parseaddr
@@ -189,6 +190,8 @@ class MailState:
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL,
                 status TEXT NOT NULL, updated INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS notifications (
+                message_id TEXT PRIMARY KEY, status TEXT NOT NULL);
         ''')
         self.db.commit()
 
@@ -212,8 +215,62 @@ class MailState:
             self.db.execute("INSERT OR REPLACE INTO settings VALUES ('history_id', ?)", (cursor,))
 
     def set(self, message_id: str, status: str):
-        self.db.execute('UPDATE messages SET status=?, updated=? WHERE id=?', (status, int(time.time()), message_id))
-        self.db.commit()
+        with self.db:
+            self.db.execute('UPDATE messages SET status=?, updated=? WHERE id=?', (status, int(time.time()), message_id))
+            if status == 'sent':
+                self.db.execute("INSERT OR IGNORE INTO notifications VALUES (?, 'pending')", (message_id,))
+
+    def notification_rows(self):
+        return self.db.execute("SELECT n.message_id, m.thread_id FROM notifications n "
+                               "JOIN messages m ON m.id=n.message_id WHERE n.status='pending'").fetchall()
+
+    def notification_status(self, message_id: str, status: str):
+        with self.db:
+            self.db.execute('UPDATE notifications SET status=? WHERE message_id=?', (status, message_id))
+
+
+class ReplyNotifier:
+    """Use the owner's existing notification bot without sharing Telegram sessions."""
+
+    def __init__(self, config: Path):
+        self.values = json.loads(config.read_text())
+        self.url = 'https://api.telegram.org/bot' + self.values['token'] + '/'
+        with urllib.request.urlopen(self.url + 'getMe', timeout=20) as response:
+            identity = json.load(response)
+        if identity.get('result', {}).get('username', '').casefold() != 'notificationfastbot':
+            raise ValueError('notification bot identity mismatch')
+
+    def send(self, text: str):
+        request = urllib.request.Request(self.url + 'sendMessage',
+            data=json.dumps({'chat_id': self.values['chat_id'], 'text': text[:3500],
+                             'link_preview_options': {'is_disabled': True}}).encode(),
+            headers={'Content-Type': 'application/json'})
+        with urllib.request.urlopen(request, timeout=20) as response:
+            result = json.load(response)
+        if not result.get('ok'):
+            raise ValueError('Telegram notification rejected')
+
+
+async def notify_replies(gmail: Gmail, state: MailState, notifier: ReplyNotifier):
+    for message_id, thread_id in state.notification_rows():
+        try:
+            thread = await asyncio.to_thread(gmail.thread, thread_id)
+            message = next(item for item in thread if item['id'] == message_id)
+            h = headers(message)
+            recipient = parseaddr(h.get('reply-to') or h.get('from', ''))[1]
+            text = (f'📧 Отправлен ответ по почте\nЯщик: {ACCOUNT}\n'
+                    f'Кому: {recipient}\nТема: {h.get("subject", "")[:500]}')
+        except Exception as exc:
+            LOG.warning('Gmail notification preparation failed (%s)', type(exc).__name__)
+            continue
+        # Persist before sending: an ambiguous timeout must not duplicate a notice.
+        state.notification_status(message_id, 'sending')
+        try:
+            await asyncio.to_thread(notifier.send, text)
+        except Exception as exc:
+            LOG.warning('Gmail notification outcome unresolved for id %s (%s)', message_id, type(exc).__name__)
+        else:
+            state.notification_status(message_id, 'sent')
 
 
 async def classify(api: ReplyAPI, message: str, subject: str, history: list[dict[str, str]], model: str, effort: str) -> str:
@@ -307,6 +364,7 @@ async def run() -> None:
         gmail = Gmail(runtime / 'token.json')
         api = ReplyAPI(settings, internal=True)
         state = MailState(runtime / 'state.sqlite3')
+        notifier = ReplyNotifier(runtime / 'notification.json')
         LOG.info('Gmail worker active for %s; processes inbox conversations', ACCOUNT)
         while True:
             try:
@@ -319,8 +377,10 @@ async def run() -> None:
                 for message_id, thread_id, status in state.rows():
                     try:
                         await process(gmail, state, api, message_id, thread_id, status)
+                        await notify_replies(gmail, state, notifier)
                     except Exception as exc:
                         LOG.warning('Gmail message processing failed for id %s (%s)', message_id, type(exc).__name__)
+                await notify_replies(gmail, state, notifier)
             except Exception as exc:
                 LOG.warning('Gmail scan failed (%s)', type(exc).__name__)
             await asyncio.sleep(60)

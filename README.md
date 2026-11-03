@@ -324,3 +324,10 @@ sending, it checks Sent Mail for the deterministic Message-ID; it does not send
 again while the outcome is unknown, because that could duplicate a reply.
 Messages in this unresolved state require operator investigation. Raw message
 text, OAuth credentials and tokens must not be placed in Git or logs.
+
+After each confirmed Gmail reply, the worker sends an owner notification through
+`@NotificationFastBot` with the mailbox, recipient and subject, without message
+bodies. Its protected `GMAIL_RUNTIME_DIR/notification.json` contains `token` and
+`chat_id`; the worker verifies the bot identity. Notifications have a persistent
+outbox independent of email delivery. Ambiguous Telegram sends are retained as
+`sending` for operator investigation and are not automatically repeated.

@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from messages.gmail import ACCOUNT, Gmail, MailState, automatic_mail, body_text, create_reply, outgoing_id, process
+from messages.gmail import ACCOUNT, Gmail, MailState, automatic_mail, body_text, create_reply, outgoing_id, process, notify_replies
 from messages.calendar import GoogleCalendar
 from messages.reply_api import ReplyAPI
 
@@ -120,6 +120,44 @@ class GmailWorkerTest(unittest.TestCase):
                 self.assertEqual(self.status(), 'skipped')
         self.gmail.send.assert_not_called()
         self.api.handle.assert_not_awaited()
+
+    def test_successful_reply_notifies_once_with_metadata(self):
+        notifier = SimpleNamespace(send=Mock())
+        self.run_process()
+        asyncio.run(notify_replies(self.gmail, self.state, notifier))
+        asyncio.run(notify_replies(self.gmail, self.state, notifier))
+        notifier.send.assert_called_once()
+        text = notifier.send.call_args.args[0]
+        self.assertIn('person@example.com', text)
+        self.assertIn('Backend role', text)
+        self.assertNotIn('Thank you!', text)
+        self.assertNotIn('are you interested', text)
+
+    def test_failed_mail_send_does_not_queue_notification(self):
+        self.gmail.send.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            self.run_process()
+        self.assertEqual(self.state.notification_rows(), [])
+
+    def test_notification_failure_never_resends_email_or_notice(self):
+        notifier = SimpleNamespace(send=Mock(side_effect=TimeoutError()))
+        self.run_process()
+        asyncio.run(notify_replies(self.gmail, self.state, notifier))
+        asyncio.run(notify_replies(self.gmail, self.state, notifier))
+        self.gmail.send.assert_called_once()
+        notifier.send.assert_called_once()
+        self.assertEqual(self.status(), 'sent')
+
+    def test_notification_queue_survives_restart(self):
+        self.run_process()
+        reopened = MailState(Path(self.tmp.name) / 'state.sqlite3')
+        try:
+            self.assertEqual(reopened.notification_rows(), [('incoming', 'thread')])
+            notifier = SimpleNamespace(send=Mock())
+            asyncio.run(notify_replies(self.gmail, reopened, notifier))
+            notifier.send.assert_called_once()
+        finally:
+            reopened.db.close()
 
     def test_owner_reply_during_generation_prevents_send(self):
         self.gmail.thread.side_effect = [[self.mail], [self.mail, mail('sent', sender=ACCOUNT, labels=['SENT'])]]
