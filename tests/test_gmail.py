@@ -74,6 +74,21 @@ class GmailWorkerTest(unittest.TestCase):
         self.assertEqual(self.status(), 'skipped')
         self.gmail.send.assert_not_called()
 
+    def test_archived_message_is_skipped_before_generation(self):
+        self.mail['labelIds'] = ['UNREAD']
+        self.run_process()
+        self.assertEqual(self.status(), 'skipped')
+        self.api.handle.assert_not_awaited()
+        self.gmail.send.assert_not_called()
+
+    def test_archive_during_generation_prevents_send(self):
+        archived = dict(self.mail, labelIds=['UNREAD'])
+        self.gmail.thread.side_effect = [[self.mail], [archived]]
+        self.run_process()
+        self.assertEqual(self.status(), 'skipped')
+        self.api.handle.assert_awaited_once()
+        self.gmail.send.assert_not_called()
+
     def test_timeout_never_resends_until_sent_reconciled(self):
         self.gmail.send.side_effect = TimeoutError()
         with self.assertRaises(TimeoutError):
