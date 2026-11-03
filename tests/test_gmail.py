@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from messages.gmail import ACCOUNT, Gmail, MailState, automatic_mail, body_text, create_reply, outgoing_id, process, notify_replies, run
+from messages.gmail import ACCOUNT, Gmail, MailState, ReplyNotifier, automatic_mail, body_text, create_reply, outgoing_id, process, notify_replies, run
 from messages.calendar import GoogleCalendar
 from messages.reply_api import ReplyAPI
 
@@ -33,7 +33,8 @@ class GmailWorkerTest(unittest.TestCase):
         self.addCleanup(self.state.db.close)
         self.state.add({'id': 'incoming', 'threadId': 'thread'})
         self.mail = mail()
-        self.gmail = SimpleNamespace(thread=Mock(return_value=[self.mail]), send=Mock(), sent=Mock(return_value=False))
+        self.gmail = SimpleNamespace(thread=Mock(return_value=[self.mail]), send=Mock(), sent=Mock(return_value=False),
+                                     reply_text=Mock(return_value='Thank you!'))
         store = SimpleNamespace(close=Mock())
         self.api = SimpleNamespace(
             settings=SimpleNamespace(reply_api_persona_id='alexey-lesiuk', job_apply_telegram_accounts={}),
@@ -146,8 +147,37 @@ class GmailWorkerTest(unittest.TestCase):
         text = notifier.send.call_args.args[0]
         self.assertIn('person@example.com', text)
         self.assertIn('Backend role', text)
-        self.assertNotIn('Thank you!', text)
+        self.assertIn('Ответ:\nThank you!', text)
         self.assertNotIn('are you interested', text)
+
+    def test_delayed_sent_visibility_keeps_notification_pending(self):
+        self.run_process()
+        notifier = SimpleNamespace(send=Mock())
+        self.gmail.reply_text.side_effect = LookupError()
+        asyncio.run(notify_replies(self.gmail, self.state, notifier))
+        notifier.send.assert_not_called()
+        self.assertEqual(self.state.notification_rows(), [('incoming', 'thread')])
+
+    def test_long_notification_preserves_full_unicode_text(self):
+        notifier = object.__new__(ReplyNotifier)
+        notifier._send_chunk = Mock()
+        text = 'Ответ:\n' + ('Длинный ответ 😀\n' * 900)
+        notifier.send(text)
+        parts = [call.args[0] for call in notifier._send_chunk.call_args_list]
+        self.assertGreater(len(parts), 1)
+        self.assertEqual(''.join(parts), text)
+        self.assertTrue(all(len(p.encode('utf-16-le')) // 2 <= 3500 for p in parts))
+
+    def test_reply_text_fetches_exact_sent_message_without_truncation(self):
+        gmail = object.__new__(Gmail)
+        gmail.service = Mock()
+        messages = gmail.service.users.return_value.messages.return_value
+        messages.list.return_value.execute.return_value = {'messages': [{'id': 'our-sent'}]}
+        messages.get.return_value.execute.return_value = mail('our-sent', text='A' * 9000)
+        self.assertEqual(gmail.reply_text('incoming'), 'A' * 9000)
+        messages.list.assert_called_once_with(userId='me', labelIds=['SENT'],
+            q='rfc822msgid:' + outgoing_id('incoming')[1:-1], maxResults=1)
+        messages.get.assert_called_once_with(userId='me', id='our-sent', format='full')
 
     def test_failed_mail_send_does_not_queue_notification(self):
         self.gmail.send.side_effect = TimeoutError()

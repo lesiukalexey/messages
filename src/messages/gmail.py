@@ -83,7 +83,7 @@ def _body(part: dict[str, Any], kind: str) -> str:
     return ''
 
 
-def body_text(message: dict[str, Any]) -> str:
+def body_text(message: dict[str, Any], *, limit: int | None = 8000) -> str:
     payload = message.get('payload', {})
     body = _body(payload, 'text/plain')
     if not body:
@@ -92,7 +92,7 @@ def body_text(message: dict[str, Any]) -> str:
             parser = TextExtractor()
             parser.feed(html)
             body = ''.join(parser.parts)
-    return body.strip()[:8000]
+    return body.strip()[:limit]
 
 
 def automatic_mail(h: dict[str, str]) -> bool:
@@ -176,6 +176,17 @@ class Gmail:
         response = self.service.users().messages().list(userId='me', labelIds=['SENT'], q='rfc822msgid:' + outgoing_id(message_id)[1:-1], maxResults=1).execute()
         return bool(response.get('messages'))
 
+    def reply_text(self, message_id: str) -> str:
+        page = self.service.users().messages().list(
+            userId='me', labelIds=['SENT'],
+            q='rfc822msgid:' + outgoing_id(message_id)[1:-1], maxResults=1).execute()
+        matches = page.get('messages', [])
+        if not matches:
+            raise LookupError('sent reply is not yet visible')
+        message = self.service.users().messages().get(
+            userId='me', id=matches[0]['id'], format='full').execute()
+        return body_text(message, limit=None)
+
     def send(self, body: dict[str, str]) -> None:
         self.service.users().messages().send(userId='me', body=body).execute()
 
@@ -241,8 +252,22 @@ class ReplyNotifier:
             raise ValueError('notification bot identity mismatch')
 
     def send(self, text: str):
+        # Telegram limits text in UTF-16 units, including supplementary emoji.
+        chunk = ''
+        units = 0
+        for char in text:
+            size = len(char.encode('utf-16-le')) // 2
+            if units + size > 3500:
+                self._send_chunk(chunk)
+                chunk, units = '', 0
+            chunk += char
+            units += size
+        if chunk:
+            self._send_chunk(chunk)
+
+    def _send_chunk(self, text: str):
         request = urllib.request.Request(self.url + 'sendMessage',
-            data=json.dumps({'chat_id': self.values['chat_id'], 'text': text[:3500],
+            data=json.dumps({'chat_id': self.values['chat_id'], 'text': text,
                              'link_preview_options': {'is_disabled': True}}).encode(),
             headers={'Content-Type': 'application/json'})
         with urllib.request.urlopen(request, timeout=20) as response:
@@ -258,8 +283,12 @@ async def notify_replies(gmail: Gmail, state: MailState, notifier: ReplyNotifier
             message = next(item for item in thread if item['id'] == message_id)
             h = headers(message)
             recipient = parseaddr(h.get('reply-to') or h.get('from', ''))[1]
+            reply = await asyncio.to_thread(gmail.reply_text, message_id)
+            if not reply:
+                raise LookupError('sent reply body is empty')
             text = (f'📧 Отправлен ответ по почте\nЯщик: {ACCOUNT}\n'
-                    f'Кому: {recipient}\nТема: {h.get("subject", "")[:500]}')
+                    f'Кому: {recipient}\nТема: {h.get("subject", "")[:500]}\n\n'
+                    f'Ответ:\n{reply}')
         except Exception as exc:
             LOG.warning('Gmail notification preparation failed (%s)', type(exc).__name__)
             continue
