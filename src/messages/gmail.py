@@ -146,14 +146,27 @@ class Gmail:
         if profile.get('emailAddress', '').casefold() != ACCOUNT:
             raise RuntimeError('Gmail OAuth account does not match the configured account')
 
-    def scan(self):
+    def scan(self, history_id: str | None = None):
+        """Return a bounded bootstrap or all additions after a durable cursor."""
+        if history_id is None:
+            # Capture before listing so arrivals during bootstrap are not lost.
+            cursor = self.service.users().getProfile(userId='me').execute()['historyId']
+            page = self.service.users().messages().list(
+                userId='me', labelIds=['INBOX'], maxResults=20).execute()
+            return page.get('messages', [])[:20], cursor
         token = None
+        items = {}
         while True:
-            page = self.service.users().messages().list(userId='me', labelIds=['INBOX'], maxResults=500, pageToken=token).execute()
-            yield from page.get('messages', [])
+            page = self.service.users().history().list(
+                userId='me', startHistoryId=history_id, historyTypes=['messageAdded'],
+                maxResults=500, pageToken=token).execute()
+            for change in page.get('history', []):
+                for added in change.get('messagesAdded', []):
+                    item = added['message']
+                    items[item['id']] = item
             token = page.get('nextPageToken')
             if not token:
-                break
+                return list(items.values()), page['historyId']
 
     def thread(self, thread_id: str) -> list[dict[str, Any]]:
         return self.service.users().threads().get(userId='me', id=thread_id, format='full').execute().get('messages', [])
@@ -185,6 +198,18 @@ class MailState:
 
     def rows(self):
         return self.db.execute("SELECT id, thread_id, status FROM messages WHERE status IN ('pending','sending') ORDER BY updated, id").fetchall()
+
+    def cursor(self) -> str | None:
+        row = self.db.execute("SELECT value FROM settings WHERE key='history_id'").fetchone()
+        return row[0] if row else None
+
+    def save_scan(self, items: list[dict[str, str]], cursor: str):
+        # Queue and checkpoint commit together; failed scans never advance it.
+        with self.db:
+            self.db.executemany(
+                "INSERT OR IGNORE INTO messages VALUES (?, ?, 'pending', ?)",
+                [(item['id'], item['threadId'], int(time.time())) for item in items])
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES ('history_id', ?)", (cursor,))
 
     def set(self, message_id: str, status: str):
         self.db.execute('UPDATE messages SET status=?, updated=? WHERE id=?', (status, int(time.time()), message_id))
@@ -285,8 +310,12 @@ async def run() -> None:
         LOG.info('Gmail worker active for %s; processes inbox conversations', ACCOUNT)
         while True:
             try:
-                for item in await asyncio.to_thread(lambda: list(gmail.scan())):
-                    state.add(item)
+                try:
+                    items, cursor = await asyncio.to_thread(gmail.scan, state.cursor())
+                    state.save_scan(items, cursor)
+                except Exception as exc:
+                    # Never fall back to scanning old mail on an expired cursor.
+                    LOG.warning('Gmail incremental scan failed (%s); checkpoint preserved', type(exc).__name__)
                 for message_id, thread_id, status in state.rows():
                     try:
                         await process(gmail, state, api, message_id, thread_id, status)

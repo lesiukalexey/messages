@@ -280,7 +280,7 @@ groups, channels, bots, deleted users, and Saved Messages.
 ## Gmail recruiter replies
 
 The Gmail worker is configured for `lesiuk.alexey@gmail.com`. It reads incoming
-inbox messages, including existing inbox conversations when first started. It
+inbox messages. The first scan is limited to the 20 most recent inbox messages. It
 analyzes message text and conversation context and automatically replies to direct
 recruiting conversations; unrelated mail, automated mail, newsletters, and
 uncertain classifications are skipped. It leaves messages in the inbox and does
@@ -309,8 +309,12 @@ may apply to the OAuth app.
    and Calendar mounts as `messages-reply-api`.
    `GMAIL_RUNTIME_DIR` selects the protected token and state directory.
 
-The worker checks inbox messages every minute, including existing inbox
-conversations on first start. It answers only when the latest message in the
+The worker checks inbox messages every minute. The first scan includes at most
+the 20 most recent inbox messages; subsequent scans fetch all newly added messages
+using a Gmail history checkpoint persisted with the processing queue. Restarts
+resume that checkpoint rather than scanning older mail. If Gmail expires the
+history checkpoint, the worker logs the scan failure and preserves it for operator
+recovery rather than automatically replying to old mail. It answers only when the latest message in the
 conversation is incoming and needs a reply. It stores message IDs and
 processing state, not email contents, in `state.sqlite3`. The shared reply
 service database stores prepared replies and learning state. Only one Gmail

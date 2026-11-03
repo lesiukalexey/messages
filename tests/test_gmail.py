@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from messages.gmail import ACCOUNT, MailState, automatic_mail, body_text, create_reply, outgoing_id, process
+from messages.gmail import ACCOUNT, Gmail, MailState, automatic_mail, body_text, create_reply, outgoing_id, process
 from messages.calendar import GoogleCalendar
 from messages.reply_api import ReplyAPI
 
@@ -46,6 +46,59 @@ class GmailWorkerTest(unittest.TestCase):
 
     def status(self):
         return self.state.db.execute('SELECT status FROM messages WHERE id=?', ('incoming',)).fetchone()[0]
+
+    def test_bootstrap_only_requests_twenty_and_captures_cursor_first(self):
+        gmail = object.__new__(Gmail)
+        gmail.service = Mock()
+        users = gmail.service.users.return_value
+        users.getProfile.return_value.execute.return_value = {'historyId': '100'}
+        users.messages.return_value.list.return_value.execute.return_value = {
+            'messages': [{'id': str(n), 'threadId': 't'} for n in range(20)],
+            'nextPageToken': 'older'}
+        items, cursor = gmail.scan()
+        self.assertEqual(len(items), 20)
+        self.assertEqual(cursor, '100')
+        users.messages.return_value.list.assert_called_once_with(
+            userId='me', labelIds=['INBOX'], maxResults=20)
+        users.history.assert_not_called()
+        self.assertLess(str(users.mock_calls).index('getProfile'), str(users.mock_calls).index('messages'))
+
+    def test_incremental_scan_reads_all_pages_without_listing_old_mail(self):
+        gmail = object.__new__(Gmail)
+        gmail.service = Mock()
+        users = gmail.service.users.return_value
+        users.history.return_value.list.return_value.execute.side_effect = [
+            {'history': [{'messagesAdded': [{'message': {'id': 'new1', 'threadId': 't'}}]}],
+             'nextPageToken': 'next', 'historyId': '200'},
+            {'history': [{'messagesAdded': [{'message': {'id': 'new2', 'threadId': 't'}}]}],
+             'historyId': '201'}]
+        items, cursor = gmail.scan('100')
+        self.assertEqual([i['id'] for i in items], ['new1', 'new2'])
+        self.assertEqual(cursor, '201')
+        self.assertEqual(users.history.return_value.list.call_count, 2)
+        users.messages.assert_not_called()
+
+    def test_cursor_and_pending_items_survive_restart_without_duplicates(self):
+        self.assertIsNone(self.state.cursor())
+        self.state.save_scan([{'id': 'new', 'threadId': 't'}], '100')
+        reopened = MailState(Path(self.tmp.name) / 'state.sqlite3')
+        try:
+            self.assertEqual(reopened.cursor(), '100')
+            reopened.save_scan([{'id': 'new', 'threadId': 't'}], '200')
+            self.assertEqual(sum(row[0] == 'new' for row in reopened.rows()), 1)
+            self.assertEqual(reopened.cursor(), '200')
+        finally:
+            reopened.db.close()
+
+    def test_expired_history_never_falls_back_to_old_inbox(self):
+        gmail = object.__new__(Gmail)
+        gmail.service = Mock()
+        gmail.service.users.return_value.history.return_value.list.return_value.execute.side_effect = RuntimeError('expired')
+        self.state.save_scan([], '100')
+        with self.assertRaises(RuntimeError):
+            gmail.scan(self.state.cursor())
+        self.assertEqual(self.state.cursor(), '100')
+        gmail.service.users.return_value.messages.assert_not_called()
 
     def test_recruiter_gets_threaded_response_and_durable_state(self):
         self.run_process()
