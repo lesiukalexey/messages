@@ -1,0 +1,28 @@
+# Additional service for the workstation failover stack. Use only when the SSD
+# is mounted and the runtime checkout contains this version of the project.
+services:
+  messages-gmail:
+    image: messages-pc-failover:latest
+    network_mode: host
+    user: "1000:1000"
+    working_dir: /workspace
+    env_file:
+      - /media/alex/rootfs/home/admin/messages-runtime/messages.env
+    environment:
+      CODEX_BINARY: /usr/local/bin/codex
+      CODEX_HOME: /home/admin/.codex
+      OPENCODE_BINARY: /home/admin/.opencode/bin/opencode
+      DATABASE_PATH: /home/admin/messages-runtime/assistant.sqlite3
+      CATEGORY_ANSWERS_DIR: /home/admin/messages-runtime/category-answers
+      GOOGLE_CALENDAR_TOKEN_FILE: /home/admin/messages-runtime/google-calendar/token.json
+      RECRUITER_ANSWERS_FILE: /var/www/job-apply/data/profiles/lesiuk.alexey@gmail.com/external-form-fields.yaml
+    volumes:
+      - /media/alex/rootfs/home/admin/multi_messenger:/workspace:ro
+      - /media/alex/rootfs/home/admin/messages-runtime:/home/admin/messages-runtime:rw
+      - /media/alex/rootfs/home/admin/.codex:/home/admin/.codex:rw
+      - /media/alex/rootfs/home/admin/.local/share/opencode:/home/admin/.local/share/opencode:ro
+      - /home/alex/.ai/home/.local/raspberry-pc-failover/codex-model-bin:/usr/local/bin/codex:ro
+      - /home/alex/.opencode/bin/opencode:/home/admin/.opencode/bin/opencode:ro
+      - /media/alex/rootfs/var/www/job-apply/data:/var/www/job-apply/data:rw
+    restart: unless-stopped
+    command: ["python", "-m", "messages.gmail"]

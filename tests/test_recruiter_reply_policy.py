@@ -7,9 +7,9 @@ from messages.recruiter_answers import RecruiterAnswers
 
 
 class RecruiterReplyPolicyTest(unittest.TestCase):
-    def test_no_confirmed_details_still_gets_a_first_person_answer(self) -> None:
+    def test_no_confirmed_details_are_not_answered(self) -> None:
         result = recruiter_keyword_fallback("Есть опыт presales?", [])
-        self.assertEqual(result["reply"], "Сейчас не могу точно ответить на этот вопрос.")
+        self.assertIsNone(result)
 
     def test_missing_aws_fact_does_not_create_an_experience_claim(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -22,7 +22,7 @@ class RecruiterReplyPolicyTest(unittest.TestCase):
             "Have you worked with AWS?",
             [{"question": "AWS commercial experience", "answer": "I have never used AWS."}],
         )
-        self.assertEqual(result["reply"], "I can't give a precise answer right now.")
+        self.assertIsNone(result)
 
     def test_fallback_does_not_send_source_commentary_from_saved_answers(self) -> None:
         result = recruiter_keyword_fallback(

@@ -35,7 +35,7 @@ from .black_castle_bot import BOT_USERNAME as BLACK_CASTLE_BOT_USERNAME, BlackCa
 from .learning import LearningBot
 from .runtime import load_environment
 from .recruiter_answers import CategoryAnswers, RecruiterAnswers
-from .reply_voice import needs_reply_voice_repair, uncertain_personal_reply
+from .reply_voice import needs_reply_voice_repair
 from .store import Store
 from .telegram_calls import place_short_call
 from .web_search import search_web
@@ -2709,7 +2709,7 @@ async def run() -> None:
                                 calendar.available_slots,
                                 target_day,
                                 duration,
-                                (event.message.date or now) + timedelta(hours=2),
+                                max(now, (event.message.date or now) + timedelta(hours=2)),
                             )
                             availability_reply = safe_availability_reply(
                                 event.raw_text, slots, target_day, now.date()
@@ -2757,7 +2757,8 @@ async def run() -> None:
                             "TIME_UNRESOLVED; availability is unknown and no time was confirmed. "
                             "Ask only for the missing date or time based on recent context."
                         )
-                    elif meeting_too_soon(start, event.message.date or now, ZoneInfo(settings.timezone)):
+                    elif (calendar.parse_interval(start, duration, ZoneInfo(settings.timezone))[0] <= now
+                          or meeting_too_soon(start, event.message.date or now, ZoneInfo(settings.timezone))):
                         calendar_result = "QUIET_HOURS_BLOCKED; no time was confirmed."
                         availability_reply = quiet_hours_reply(event.raw_text)
                         store.audit(peer_id, "calendar_too_soon", "requested interval")

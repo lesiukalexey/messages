@@ -276,3 +276,47 @@ groups, channels, bots, deleted users, and Saved Messages.
   rate-limit evasion.
 - Check calendar availability without exposing event titles or details.
 - Keep raw private chat exports in protected runtime storage only.
+
+## Gmail recruiter replies
+
+The Gmail worker is configured for `lesiuk.alexey@gmail.com`. It reads incoming
+inbox messages, including existing inbox conversations when first started. It
+analyzes message text and conversation context and automatically replies to direct
+recruiting conversations; unrelated mail, automated mail, newsletters, and
+uncertain classifications are skipped. It leaves messages in the inbox and does
+not mark them read. Gmail replies use the same recruiter profile, language,
+learning-question and calendar rules as other recruiter channels. The worker
+reads email text but does not download attachments. Messages are sent to the
+sender or the message's Reply-To address, without copying other recipients.
+
+Gmail access is separate from Calendar access. Set up the Gmail API in the
+Google Cloud project for the existing Desktop OAuth client. Gmail read access
+requires the restricted `gmail.readonly` scope; sending uses `gmail.send`. Grant
+both scopes for the correct Google account. The worker checks the account
+address before processing messages. Google's requirements for restricted scopes
+may apply to the OAuth app.
+
+1. In protected runtime storage, copy the Desktop OAuth client JSON to
+   `/home/admin/messages-runtime/gmail/client_secret.json` and set mode `600`.
+2. If authorizing over SSH, forward port 8766 (for example,
+   `ssh -L 8766:localhost:8766 admin@192.168.31.46`). Run
+   `messages-gmail-auth` on the runtime host, open its URL locally, and sign in
+   to `lesiuk.alexey@gmail.com`. The token is saved with mode `600`.
+3. Install the updated package and start `messages-gmail` as a persistent
+   service. `deploy/messages-gmail.service` is a systemd example; the active
+   Docker failover deployment can add `deploy/compose.gmail.yaml` to the existing
+   Compose files; it uses the same protected runtime, profile, model credentials
+   and Calendar mounts as `messages-reply-api`.
+   `GMAIL_RUNTIME_DIR` selects the protected token and state directory.
+
+The worker checks inbox messages every minute, including existing inbox
+conversations on first start. It answers only when the latest message in the
+conversation is incoming and needs a reply. It stores message IDs and
+processing state, not email contents, in `state.sqlite3`. The shared reply
+service database stores prepared replies and learning state. Only one Gmail
+worker may use the state directory at once. Before sending, it rechecks that the
+incoming message remains the newest in the thread. If the network fails during
+sending, it checks Sent Mail for the deterministic Message-ID; it does not send
+again while the outcome is unknown, because that could duplicate a reply.
+Messages in this unresolved state require operator investigation. Raw message
+text, OAuth credentials and tokens must not be placed in Git or logs.

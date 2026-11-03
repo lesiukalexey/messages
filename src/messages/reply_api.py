@@ -26,7 +26,6 @@ from .model_selection import (
     parse_bio_model_directive,
 )
 from .recruiter_answers import RecruiterAnswers
-from .reply_voice import uncertain_personal_reply
 from .runtime import load_environment
 from .store import Store
 
@@ -162,8 +161,8 @@ def _event_payload(payload: Any, settings: Settings) -> dict[str, Any]:
 
 
 class ReplyAPI:
-    def __init__(self, settings: Settings) -> None:
-        if len(settings.reply_api_token) < 32:
+    def __init__(self, settings: Settings, *, internal: bool = False) -> None:
+        if not internal and len(settings.reply_api_token) < 32:
             raise RuntimeError("REPLY_API_TOKEN must be at least 32 characters")
         if not settings.reply_api_persona_id:
             raise RuntimeError("REPLY_API_PERSONA_ID must be configured")
@@ -185,7 +184,7 @@ class ReplyAPI:
     async def handle(
         self, request: dict[str, Any], *, platform: str = "djinni"
     ) -> tuple[int, dict[str, Any]]:
-        if platform not in {"djinni", "linkedin"}:
+        if platform not in {"djinni", "linkedin", "gmail"}:
             return 404, {"error": "not found", "retryable": False}
         try:
             event = _event_payload(request, self.settings)
@@ -194,6 +193,14 @@ class ReplyAPI:
         except ValueError as exc:
             return 400, {"error": str(exc), "retryable": False}
 
+        if platform == "gmail":
+            try:
+                received_at = datetime.fromisoformat(request["received_at"])
+                if received_at.tzinfo is None or received_at > datetime.now(UTC) + timedelta(minutes=5):
+                    raise ValueError("invalid Gmail timestamp")
+                event["received_at"] = received_at.astimezone(UTC)
+            except (KeyError, TypeError, ValueError):
+                return 400, {"error": "invalid Gmail timestamp", "retryable": False}
         profile_path: Path = event["profile_path"]
         answers = RecruiterAnswers(
             profile_path,
@@ -207,6 +214,8 @@ class ReplyAPI:
                 "incoming_speaker", "vacancy_context", "recruiter_name", "history",
             )
         }
+        if platform == "gmail":
+            normalized["received_at"] = event["received_at"].isoformat()
         request_hash = hashlib.sha256(
             json.dumps(normalized, ensure_ascii=False, sort_keys=True).encode("utf-8")
         ).hexdigest()
@@ -356,7 +365,7 @@ class ReplyAPI:
             category="recruiters",
             history=event["history"],
             current_message=incoming,
-            now=now,
+            now=event.get("received_at", now),
             style_profile=_style_profile(),
             prepared_answers=prepared_answers,
             recent_outgoing_replies=event["recent_replies"],
@@ -398,7 +407,8 @@ class ReplyAPI:
                 if not isinstance(duration, int) or not 5 <= duration <= 720:
                     raise ValueError("meeting duration is outside the allowed range")
                 begins, ends = self.calendar.parse_interval(start, duration, self.calendar.timezone)
-                if meeting_too_soon(start, now, self.calendar.timezone) or begins.hour < 9 or ends.date() != begins.date():
+                if (begins <= now or meeting_too_soon(start, event.get("received_at", now), self.calendar.timezone)
+                        or begins.hour < 9 or ends.date() != begins.date()):
                     calendar_status = "unavailable"
                     calendar_result = "QUIET_HOURS_BLOCKED; no time was confirmed."
                 else:
@@ -446,10 +456,6 @@ class ReplyAPI:
             )
         else:
             reply = str(plan.get("reply") or "").strip()
-
-        if not reply and learning_requested:
-            reply = uncertain_personal_reply(incoming)
-            plan["should_reply"] = True
 
         reply = reply.strip()
         if reply and plan.get("should_reply", True):

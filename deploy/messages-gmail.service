@@ -1,0 +1,22 @@
+[Unit]
+Description=Gmail recruiter reply assistant
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=admin
+Group=admin
+WorkingDirectory=/home/admin/multi_messenger
+EnvironmentFile=-/home/admin/messages-runtime/messages.env
+ExecStart=/home/admin/messages-runtime/venv/bin/messages-gmail
+Restart=on-failure
+RestartSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/admin/messages-runtime /home/admin/.codex /var/www/job-apply/data/profiles/lesiuk.alexey@gmail.com/external-form-fields.yaml.lock /var/www/job-apply/data/profiles/lesuk.aleksey@gmail.com/external-form-fields.yaml.lock
+
+[Install]
+WantedBy=multi-user.target

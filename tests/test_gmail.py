@@ -1,0 +1,135 @@
+import asyncio
+import base64
+import tempfile
+import unittest
+from email import message_from_bytes
+from pathlib import Path
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
+from messages.gmail import ACCOUNT, MailState, automatic_mail, body_text, create_reply, outgoing_id, process
+from messages.calendar import GoogleCalendar
+from messages.reply_api import ReplyAPI
+
+
+def mail(message_id='incoming', *, sender='Recruiter <person@example.com>', text='Hello, are you interested in this role?', labels=None, extra=None):
+    headers = [
+        {'name': 'From', 'value': sender},
+        {'name': 'Message-ID', 'value': '<original@example.com>'},
+        {'name': 'Subject', 'value': 'Backend role'},
+    ] + (extra or [])
+    return {'id': message_id, 'threadId': 'thread', 'internalDate': '1793724000000',
+            'labelIds': labels or ['INBOX'], 'payload': {'mimeType': 'text/plain', 'headers': headers,
+            'body': {'data': base64.urlsafe_b64encode(text.encode()).decode()}}}
+
+
+class GmailWorkerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = MailState(Path(self.tmp.name) / 'state.sqlite3')
+        self.addCleanup(self.state.db.close)
+        self.state.add({'id': 'incoming', 'threadId': 'thread'})
+        self.mail = mail()
+        self.gmail = SimpleNamespace(thread=Mock(return_value=[self.mail]), send=Mock(), sent=Mock(return_value=False))
+        store = SimpleNamespace(close=Mock())
+        self.api = SimpleNamespace(
+            settings=SimpleNamespace(reply_api_persona_id='alexey-lesiuk', job_apply_telegram_accounts={}),
+            _new_store=Mock(return_value=store), _model_for_profile=Mock(return_value=('test', 'medium', 'default')),
+            handle=AsyncMock(return_value=(200, {'outcome': 'reply', 'reply_text': 'Thank you!'})))
+
+    def run_process(self, classification='recruiter'):
+        with patch('messages.gmail.classify', AsyncMock(return_value=classification)):
+            asyncio.run(process(self.gmail, self.state, self.api, 'incoming', 'thread', 'pending'))
+
+    def status(self):
+        return self.state.db.execute('SELECT status FROM messages WHERE id=?', ('incoming',)).fetchone()[0]
+
+    def test_recruiter_gets_threaded_response_and_durable_state(self):
+        self.run_process()
+        self.assertEqual(self.status(), 'sent')
+        payload = self.gmail.send.call_args.args[0]
+        sent = message_from_bytes(base64.urlsafe_b64decode(payload['raw']))
+        self.assertEqual(payload['threadId'], 'thread')
+        self.assertEqual(sent['To'], 'person@example.com')
+        self.assertEqual(sent['In-Reply-To'], '<original@example.com>')
+        self.assertEqual(sent['Message-ID'], outgoing_id('incoming'))
+        self.assertEqual(sent['Subject'], 'Backend role')
+        self.assertEqual(self.api.handle.await_args.kwargs['platform'], 'gmail')
+
+    def test_non_recruiter_and_uncertain_never_send(self):
+        for classification in ('other', 'uncertain'):
+            with self.subTest(classification=classification):
+                self.state.set('incoming', 'pending')
+                self.run_process(classification)
+                self.assertEqual(self.status(), 'skipped')
+        self.gmail.send.assert_not_called()
+        self.api.handle.assert_not_awaited()
+
+    def test_owner_reply_during_generation_prevents_send(self):
+        self.gmail.thread.side_effect = [[self.mail], [self.mail, mail('sent', sender=ACCOUNT, labels=['SENT'])]]
+        self.run_process()
+        self.assertEqual(self.status(), 'skipped')
+        self.gmail.send.assert_not_called()
+
+    def test_timeout_never_resends_until_sent_reconciled(self):
+        self.gmail.send.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            self.run_process()
+        self.assertEqual(self.status(), 'sending')
+        asyncio.run(process(self.gmail, self.state, self.api, 'incoming', 'thread', 'sending'))
+        self.assertEqual(self.gmail.send.call_count, 1)
+        self.assertEqual(self.status(), 'sending')
+        self.gmail.sent.return_value = True
+        asyncio.run(process(self.gmail, self.state, self.api, 'incoming', 'thread', 'sending'))
+        self.assertEqual(self.status(), 'sent')
+        self.assertEqual(self.gmail.send.call_count, 1)
+
+    def test_automated_mail_skipped_without_classification(self):
+        self.gmail.thread.return_value = [mail(extra=[{'name':'Auto-Submitted', 'value':'auto-generated'}])]
+        with patch('messages.gmail.classify', AsyncMock()) as classification:
+            asyncio.run(process(self.gmail, self.state, self.api, 'incoming', 'thread', 'pending'))
+        classification.assert_not_awaited()
+        self.assertEqual(self.status(), 'skipped')
+
+
+    def test_gmail_meeting_inside_two_hours_is_never_checked_or_booked(self):
+        api = object.__new__(ReplyAPI)
+        api.settings = SimpleNamespace(timezone='Europe/Kyiv')
+        received = datetime.now(UTC)
+        start = (received + timedelta(minutes=90)).isoformat()
+        api.responder = SimpleNamespace(
+            plan=AsyncMock(return_value={'reply': 'Yes', 'should_reply': True,
+                  'calendar_action': 'create', 'confirmed_agreement': True,
+                  'assistant_accepts_meeting': True, 'duration_minutes': 30, 'start': start}),
+            compose_with_calendar_result=AsyncMock(return_value='That time does not work.'))
+        calendar = GoogleCalendar(Path('/unused'), 'Europe/Kyiv')
+        calendar.check = Mock()
+        calendar.create_external = Mock()
+        api.calendar = calendar
+        answers = SimpleNamespace(for_recruiter_message=lambda _: [
+            {'question': 'Complete candidate profile context', 'answer': '{}'}])
+        event = {'incoming_message': 'Can we meet?', 'model': 'test', 'history': [],
+                 'recent_replies': [], 'vacancy_context': '', 'effort': 'medium',
+                 'profile_id': ACCOUNT, 'thread_id': 'thread', 'message_id': 'incoming',
+                 'recruiter_name': 'Recruiter', 'received_at': received}
+        # Avoid requiring an OAuth file while exercising the real calendar decision.
+        with patch.object(GoogleCalendar, 'configured', new_callable=lambda: property(lambda self: True)):
+            response = asyncio.run(api._prepare_reply(event, answers, SimpleNamespace(), platform='gmail'))
+        self.assertEqual(response['calendar_status'], 'unavailable')
+        calendar.check.assert_not_called()
+        calendar.create_external.assert_not_called()
+        self.assertEqual(api.responder.plan.await_args.kwargs['now'], received)
+
+    def test_html_only_message_and_list_mail(self):
+        message = mail()
+        message['payload']['mimeType'] = 'text/html'
+        message['payload']['body']['data'] = base64.urlsafe_b64encode(b'<p>Hello</p><style>hidden</style><p>role</p>').decode()
+        self.assertEqual(body_text(message).split(), ['Hello', 'role'])
+        self.assertTrue(automatic_mail({'from': 'x@example.com', 'message-id': '<a>', 'list-id': 'jobs'}))
+
+
+if __name__ == '__main__':
+    unittest.main()
