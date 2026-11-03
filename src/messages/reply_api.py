@@ -395,6 +395,11 @@ class ReplyAPI:
         calendar_result = "No calendar action is needed."
         action = plan.get("calendar_action", "none")
         start = plan.get("start")
+        if action == "none" and plan.get("meeting_in_progress") and (
+            plan.get("assistant_accepts_meeting") or plan.get("confirmed_agreement")
+        ):
+            # A draft cannot confirm a meeting when its calendar action was omitted.
+            action = "create" if start and plan.get("confirmed_agreement") else "check"
         if action in {"check", "create"}:
             if not isinstance(start, str) or not start.strip():
                 calendar_status = "time_unresolved"

@@ -123,6 +123,25 @@ class GmailWorkerTest(unittest.TestCase):
         calendar.create_external.assert_not_called()
         self.assertEqual(api.responder.plan.await_args.kwargs['now'], received)
 
+    def test_missing_calendar_action_cannot_confirm_unresolved_meeting(self):
+        api = object.__new__(ReplyAPI)
+        api.settings = SimpleNamespace(timezone='Europe/Kyiv')
+        api.responder = SimpleNamespace(
+            plan=AsyncMock(return_value={'reply': 'Yes, right now.', 'should_reply': True,
+                  'meeting_in_progress': True, 'assistant_accepts_meeting': True,
+                  'calendar_action': 'none', 'start': None}),
+            compose_with_calendar_result=AsyncMock(return_value='What time works for you?'))
+        answers = SimpleNamespace(for_recruiter_message=lambda _: [
+            {'question': 'Complete candidate profile context', 'answer': '{}'}])
+        event = {'incoming_message': 'Can we talk now?', 'model': 'test', 'history': [],
+                 'recent_replies': [], 'vacancy_context': '', 'effort': 'medium',
+                 'profile_id': ACCOUNT, 'thread_id': 'thread', 'message_id': 'incoming',
+                 'recruiter_name': 'Recruiter', 'received_at': datetime.now(UTC)}
+        response = asyncio.run(api._prepare_reply(event, answers, SimpleNamespace(), platform='gmail'))
+        self.assertEqual(response['calendar_status'], 'time_unresolved')
+        self.assertNotEqual(response['reply_text'], 'Yes, right now.')
+        self.assertIn('TIME_UNRESOLVED', api.responder.compose_with_calendar_result.await_args.kwargs['calendar_result'])
+
     def test_html_only_message_and_list_mail(self):
         message = mail()
         message['payload']['mimeType'] = 'text/html'

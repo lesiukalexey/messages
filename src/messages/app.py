@@ -2676,6 +2676,9 @@ async def run() -> None:
                     or assistant_accepts
                 ):
                     action = "create" if plan.get("confirmed_agreement") else "check"
+                if meeting_in_progress and assistant_accepts and not start and action == "none":
+                    # Do not confirm an unresolved meeting time without a calendar check.
+                    action = "check"
                 if action in ("check", "create") and not meeting_in_progress:
                     action = "none"
                     store.audit(peer_id, "calendar_action_suppressed", "no clear meeting context")
