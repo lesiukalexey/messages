@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from messages.gmail import ACCOUNT, Gmail, MailState, automatic_mail, body_text, create_reply, outgoing_id, process, notify_replies
+from messages.gmail import ACCOUNT, Gmail, MailState, automatic_mail, body_text, create_reply, outgoing_id, process, notify_replies, run
 from messages.calendar import GoogleCalendar
 from messages.reply_api import ReplyAPI
 
@@ -89,6 +89,22 @@ class GmailWorkerTest(unittest.TestCase):
             self.assertEqual(reopened.cursor(), '200')
         finally:
             reopened.db.close()
+
+    def test_once_scans_and_exits_without_polling_sleep(self):
+        gmail = SimpleNamespace(scan=Mock(return_value=([], '100')))
+        with patch.dict('os.environ', {'GMAIL_RUNTIME_DIR': self.tmp.name}), \
+             patch('messages.gmail.load_environment'), \
+             patch('messages.gmail.Settings.from_environment'), \
+             patch('messages.gmail.Gmail', return_value=gmail), \
+             patch('messages.gmail.ReplyAPI'), \
+             patch('messages.gmail.ReplyNotifier'), \
+             patch('messages.gmail.notify_replies', new_callable=AsyncMock), \
+             patch('messages.gmail.process', new_callable=AsyncMock), \
+             patch('messages.gmail.asyncio.sleep', new_callable=AsyncMock) as sleep:
+            asyncio.run(run(once=True))
+        gmail.scan.assert_called_once_with(None)
+        sleep.assert_not_awaited()
+        self.assertEqual(self.state.cursor(), '100')
 
     def test_expired_history_never_falls_back_to_old_inbox(self):
         gmail = object.__new__(Gmail)

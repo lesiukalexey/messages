@@ -4,14 +4,13 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=oneshot
 User=admin
 Group=admin
 WorkingDirectory=/home/admin/multi_messenger
 EnvironmentFile=-/home/admin/messages-runtime/messages.env
-ExecStart=/home/admin/messages-runtime/venv/bin/python -m messages.gmail
-Restart=on-failure
-RestartSec=30
+ExecStart=/home/admin/messages-runtime/venv/bin/python -m messages.gmail --once
+TimeoutStartSec=infinity
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true

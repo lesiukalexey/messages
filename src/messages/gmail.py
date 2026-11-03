@@ -352,7 +352,7 @@ async def process(gmail: Gmail, state: MailState, api: ReplyAPI, message_id: str
     state.set(message_id, 'sent')
 
 
-async def run() -> None:
+async def run(*, once: bool = False) -> None:
     load_environment(include_account=False)
     settings = Settings.from_environment(require_telegram=False)
     runtime = Path(os.getenv('GMAIL_RUNTIME_DIR', str(DEFAULT_DIR)))
@@ -383,6 +383,9 @@ async def run() -> None:
                 await notify_replies(gmail, state, notifier)
             except Exception as exc:
                 LOG.warning('Gmail scan failed (%s)', type(exc).__name__)
+            if once:
+                state.db.close()
+                return
             await asyncio.sleep(60)
 
 
@@ -411,8 +414,11 @@ def authorize() -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description='Process recruiting email')
+    parser.add_argument('--once', action='store_true', help='Process one scan and exit')
+    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
-    asyncio.run(run())
+    asyncio.run(run(once=args.once))
 
 
 if __name__ == '__main__':

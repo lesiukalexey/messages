@@ -309,7 +309,10 @@ may apply to the OAuth app.
    and Calendar mounts as `messages-reply-api`.
    `GMAIL_RUNTIME_DIR` selects the protected token and state directory.
 
-The worker checks inbox messages every minute. The first scan includes at most
+The deployed worker checks inbox messages hourly from 09:00 through 19:00 inclusive, daily, Europe/Kyiv
+using `deploy/messages-gmail.cron` and the oneshot systemd service. Each run
+processes one scan and exits (`python -m messages.gmail --once`). The service
+is disabled at boot so cron controls its schedule. The first scan includes at most
 the 20 most recent inbox messages; subsequent scans fetch all newly added messages
 using a Gmail history checkpoint persisted with the processing queue. Restarts
 resume that checkpoint rather than scanning older mail. If Gmail expires the
