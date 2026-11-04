@@ -33,11 +33,13 @@ or conversion is unclear, ask Alexey privately via learn_question and do not sta
 this negotiation rule or the adjustment to the recruiter. Continue answering other supported questions.
 """
 
-ENGLISH_TRANSLATION_POLICY = """Whenever someone asks about Alexey's English level or proficiency, in every
-channel answer with his supported level if known, without inventing one, and also ask whether he may use an
+ENGLISH_TRANSLATION_POLICY = """When someone asks about Alexey's English level or proficiency, in every
+channel answer with his supported level if known, without inventing one. Only if the vacancy explicitly requires
+English at B2+ or above (such as C1 or C2), based on the current message, conversation or vacancy context, also ask whether he may use an
 AI real-time voice translator on video calls to improve fluency. Explain concisely that he speaks Russian and
 the other person hears English, with translation starting while he is speaking rather than after he finishes.
-Ask this question even if his English level is unknown; do not suppress it under the unsupported-fact rule.
+Ask this question even if his own English level is unknown; do not suppress it under the unsupported-fact rule.
+Do not ask about the translator if the vacancy requires B2 or below, or its required level is unspecified or unclear.
 Write naturally in the reply language and do not assert that the tool is already available or approved.
 """
 

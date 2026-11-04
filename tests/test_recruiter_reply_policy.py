@@ -13,12 +13,12 @@ class RecruiterReplyPolicyTest(unittest.TestCase):
         self.assertIn("avoids", SALARY_NEGOTIATION_POLICY)
         self.assertIn("without\nany increase", SALARY_NEGOTIATION_POLICY)
 
-    def test_english_level_fallback_asks_about_live_translation(self):
+    def test_english_level_fallback_does_not_assume_vacancy_requirement(self):
         for message in ("What is your English level?", "Какой у вас уровень английского?"):
             with self.subTest(message=message):
                 result = recruiter_keyword_fallback(message, [])
-                self.assertTrue(result["should_reply"])
-                self.assertIn("перевод", result["reply"].lower()) if "уровень" in message else self.assertIn("translator", result["reply"].lower())
+                self.assertTrue(not result or "translator" not in result["reply"].lower())
+                self.assertTrue(not result or "перевод" not in result["reply"].lower())
 
     def test_fallback_asks_about_budget_without_disclosing_expectation(self):
         result = recruiter_keyword_fallback(

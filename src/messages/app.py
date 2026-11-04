@@ -143,14 +143,6 @@ def recruiter_keyword_fallback(message: str, answers: list[dict[str, str]]) -> d
     """Build a conservative recruiter reply when the model is unavailable."""
     lines: list[str] = []
     reply_in_english = not re.search(r"[а-яёіїєґ]", message, re.IGNORECASE)
-    if re.search(r"\benglish\b|английск|англійськ", message, re.IGNORECASE) and re.search(
-        r"\blevel\b|\bproficien\w*|\bfluen\w*|\bspeak\w*|уров|рівен|знан|владе|волод", message, re.IGNORECASE
-    ):
-        lines.append(
-            "Could I use an AI real-time voice translator on video calls to improve fluency? I would speak Russian, and you would hear English as I speak, without waiting for me to finish."
-            if reply_in_english else
-            "Можно ли на видеозвонках использовать ИИ-переводчик голоса для большей беглости? Я говорю по-русски, а вы слышите перевод на английский сразу по ходу моей речи, не дожидаясь её окончания."
-        )
     for item in answers:
         question = item.get("question", "").casefold()
         answer = item.get("answer", "").strip()
