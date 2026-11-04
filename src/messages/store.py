@@ -38,6 +38,8 @@ class Store:
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (account_id, peer_id)
             );
+            CREATE TABLE IF NOT EXISTS telegram_existing_contacts (account_id TEXT NOT NULL, peer_id INTEGER NOT NULL, PRIMARY KEY (account_id, peer_id));
+            CREATE TABLE IF NOT EXISTS telegram_contact_snapshots (account_id TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL,
@@ -393,6 +395,32 @@ class Store:
             (utc_now(), question_id),
         )
         self.connection.commit()
+
+    def telegram_contacts_snapshot_exists(self) -> bool:
+        return self.connection.execute(
+            "SELECT 1 FROM telegram_contact_snapshots WHERE account_id = ?", (self.account_id,)
+        ).fetchone() is not None
+
+    def save_telegram_contacts_snapshot(self, peer_ids: list[int]) -> None:
+        """Persist the initial contact list atomically and never replace it."""
+        with self.connection:
+            cursor = self.connection.execute(
+                "INSERT OR IGNORE INTO telegram_contact_snapshots (account_id) VALUES (?)",
+                (self.account_id,),
+            )
+            if cursor.rowcount:
+                self.connection.executemany(
+                    "INSERT OR IGNORE INTO telegram_existing_contacts (account_id, peer_id) VALUES (?, ?)",
+                    ((self.account_id, peer_id) for peer_id in peer_ids),
+                )
+
+    def is_existing_telegram_contact(self, peer_id: int) -> bool:
+        if not self.telegram_contacts_snapshot_exists():
+            return True
+        return self.connection.execute(
+            "SELECT 1 FROM telegram_existing_contacts WHERE account_id = ? AND peer_id = ?",
+            (self.account_id, peer_id),
+        ).fetchone() is not None
 
     def contact_category(self, peer_id: int) -> str | None:
         row = self.connection.execute(

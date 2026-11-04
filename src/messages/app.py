@@ -1201,6 +1201,13 @@ async def run() -> None:
         )
 
     await client.start()
+    if not store.telegram_contacts_snapshot_exists():
+        # Abort startup if the baseline cannot be obtained.
+        contacts = await client(functions.contacts.GetContactsRequest(hash=0))
+        if not isinstance(contacts, types.contacts.Contacts):
+            raise RuntimeError("Could not obtain the initial Telegram contact list")
+        store.save_telegram_contacts_snapshot([contact.user_id for contact in contacts.contacts])
+        logger.info("Saved initial Telegram contact list (%d contacts)", len(contacts.contacts))
     await refresh_quiet_hours_status(force=True)
     me = await client.get_me()
     store.register_learning_owner(me.id)
@@ -1447,6 +1454,8 @@ async def run() -> None:
         require_game: str | None = None,
         explicit_black_castle: bool = False,
     ) -> str | None:
+        if store.is_existing_telegram_contact(peer_id):
+            return "contact was in the initial Telegram contact list"
         if not await manual_folder.refresh(force=force):
             return "Telegram Manual folder state is unavailable"
         if manual_folder.contains(peer_id):
@@ -1490,6 +1499,8 @@ async def run() -> None:
     startup_game_replies_sent = 0
 
     async def mark_incoming_message_read(event: events.NewMessage.Event) -> bool:
+        if store.is_existing_telegram_contact(event.chat_id):
+            return False
         if not await manual_folder.refresh(force=True) or manual_folder.contains(event.chat_id):
             return False
         try:
@@ -1680,7 +1691,7 @@ async def run() -> None:
 
     @client.on(events.NewMessage(outgoing=True))
     async def on_owner_outgoing_message(event: events.NewMessage.Event) -> None:
-        if not event.is_private or event.chat_id == me.id:
+        if not event.is_private or event.chat_id == me.id or store.is_existing_telegram_contact(event.chat_id):
             return
         text = event.raw_text or ""
         key = (event.chat_id, text)
@@ -1736,6 +1747,7 @@ async def run() -> None:
             or black_castle_store is None
             or not event.is_private
             or event.chat_id == me.id
+            or store.is_existing_telegram_contact(event.chat_id)
             or (event.raw_text or "").strip().casefold() != "#blackcastle"
         ):
             return
@@ -1898,6 +1910,8 @@ async def run() -> None:
                 peer_ids = set(chatrole_game.due_peer_ids())
                 peer_ids.update(settings.chatrole_test_peer_ids)
                 for peer_id in sorted(peer_ids):
+                    if store.is_existing_telegram_contact(peer_id):
+                        continue
                     if not chatrole_test_peer_allowed(peer_id):
                         continue
                     if not await black_castle_folder.refresh(force=True):
@@ -1936,7 +1950,7 @@ async def run() -> None:
     async def on_message(event: events.NewMessage.Event) -> None:
         nonlocal startup_game_replies_sent
         peer_id = event.chat_id
-        if not event.is_private:
+        if not event.is_private or store.is_existing_telegram_contact(peer_id):
             return
         if not await manual_folder.refresh(force=True):
             return
@@ -3280,6 +3294,7 @@ async def run() -> None:
                 or user.deleted
                 or user.is_self
                 or user.id in owner_ids
+                or store.is_existing_telegram_contact(user.id)
                 or not game_contains(dialog.id)
                 or black_castle_folder.contains(dialog.id)
                 or message is None
@@ -3308,6 +3323,8 @@ async def run() -> None:
         logger.warning("Startup Game scan skipped because a Telegram folder is unavailable")
     logger.info("Startup Game scan sent %d replies", startup_game_replies_sent)
     for peer_id, message_id in interrupted_messages:
+        if store.is_existing_telegram_contact(peer_id):
+            continue
         try:
             if game_contains(peer_id):
                 if black_castle_folder.contains(peer_id):

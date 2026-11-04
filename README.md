@@ -28,6 +28,13 @@ contact's first five incoming messages contain clear property, rental/sale, or
 listing language in Russian, Ukrainian, or English. Existing dialogs are treated
 as friends unless they already have an explicit category.
 
+On the first Telegram worker startup after this policy is installed, each account's
+current Telegram contact list is saved as its permanent baseline. The assistant does
+not process, send AI replies to, or mark incoming messages as read for those
+contacts, even if they are later removed from the contact list. People absent from
+that baseline remain eligible for the existing reply rules. If the initial contact
+list cannot be fetched, the worker does not start. Other channels are unaffected.
+
 ## Settings in Telegram
 
 Send commands to **Saved Messages** from the same account running the assistant:
