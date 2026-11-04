@@ -162,8 +162,8 @@ def recruiter_keyword_fallback(message: str, answers: list[dict[str, str]]) -> d
             )
         elif any(term in question for term in ("salary", "compensation", "зарплат", "вилка")):
             lines.append(
-                f"Salary expectation: {answer}." if reply_in_english
-                else f"По зарплате: {answer}."
+                "What is the budget for the role? Do you select the best candidate within that range, or does a lower salary expectation influence your choice?" if reply_in_english
+                else "Какой бюджет предусмотрен на вакансию? Вы выбираете лучшего кандидата в рамках вилки или более низкие зарплатные ожидания влияют на выбор?"
             )
         elif any(term in question for term in (
             "notice", "available", "date available", "start", "joining", "приступ",

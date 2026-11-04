@@ -7,6 +7,14 @@ from messages.recruiter_answers import RecruiterAnswers
 
 
 class RecruiterReplyPolicyTest(unittest.TestCase):
+    def test_fallback_asks_about_budget_without_disclosing_expectation(self):
+        result = recruiter_keyword_fallback(
+            "What are your salary expectations?", [{"question": "salary", "answer": "$3000"}],
+        )
+        self.assertNotIn("3000", result["reply"])
+        self.assertIn("budget", result["reply"])
+        self.assertIn("lower salary", result["reply"])
+
     def test_no_confirmed_details_are_not_answered(self) -> None:
         result = recruiter_keyword_fallback("Есть опыт presales?", [])
         self.assertIsNone(result)
