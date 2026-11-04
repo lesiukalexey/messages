@@ -4,9 +4,22 @@ from pathlib import Path
 
 from messages.app import recruiter_keyword_fallback, should_react_to_unanswered
 from messages.recruiter_answers import RecruiterAnswers
+from messages.llm import ENGLISH_TRANSLATION_POLICY, SALARY_NEGOTIATION_POLICY
 
 
 class RecruiterReplyPolicyTest(unittest.TestCase):
+    def test_shared_policies_cover_english_and_insistent_recruiter(self):
+        self.assertIn("while he is speaking", ENGLISH_TRANSLATION_POLICY)
+        self.assertIn("avoids", SALARY_NEGOTIATION_POLICY)
+        self.assertIn("without\nany increase", SALARY_NEGOTIATION_POLICY)
+
+    def test_english_level_fallback_asks_about_live_translation(self):
+        for message in ("What is your English level?", "Какой у вас уровень английского?"):
+            with self.subTest(message=message):
+                result = recruiter_keyword_fallback(message, [])
+                self.assertTrue(result["should_reply"])
+                self.assertIn("перевод", result["reply"].lower()) if "уровень" in message else self.assertIn("translator", result["reply"].lower())
+
     def test_fallback_asks_about_budget_without_disclosing_expectation(self):
         result = recruiter_keyword_fallback(
             "What are your salary expectations?", [{"question": "salary", "answer": "$3000"}],

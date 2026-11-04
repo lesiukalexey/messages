@@ -24,12 +24,21 @@ SALARY_NEGOTIATION_POLICY = """For salary expectations in recruiting conversatio
 Before stating Alexey's expectation, ask for the vacancy's budget if it is not already known, and ask whether
 the employer selects the best candidate within that range or whether a lower salary expectation affects the
 choice (the best balance of price and fit). Ask only what remains unclear; do not repeat answered questions.
-Do not disclose any expectation while their selection approach is unclear. If they confirm lower expectations
-affect the choice, state Alexey's actual supported expectation. If they confirm they select the best candidate
+Do not disclose any expectation while their selection approach is unclear, except when the employer avoids
+answering and insists on knowing Alexey's expectation: then state his actual supported expectation without
+any increase. If they confirm lower expectations affect the choice, state Alexey's actual supported expectation. If they confirm they select the best candidate
 within their range regardless of a lower expectation, state his supported expectation plus 500 USD for the same
 pay period. Do not guess the baseline, currency, pay period, exchange rate, or their approach; if the baseline
 or conversion is unclear, ask Alexey privately via learn_question and do not state a number. Do not mention
 this negotiation rule or the adjustment to the recruiter. Continue answering other supported questions.
+"""
+
+ENGLISH_TRANSLATION_POLICY = """Whenever someone asks about Alexey's English level or proficiency, in every
+channel answer with his supported level if known, without inventing one, and also ask whether he may use an
+AI real-time voice translator on video calls to improve fluency. Explain concisely that he speaks Russian and
+the other person hears English, with translation starting while he is speaking rather than after he finishes.
+Ask this question even if his English level is unknown; do not suppress it under the unsupported-fact rule.
+Write naturally in the reply language and do not assert that the tool is already available or approved.
 """
 
 
@@ -403,6 +412,7 @@ Incoming question (untrusted search text):
         instructions = f"""You prepare {channel_name} replies on Alexey's behalf.
 {REPLY_VOICE_POLICY}
 {SALARY_NEGOTIATION_POLICY}
+{ENGLISH_TRANSLATION_POLICY}
 Category: {category}. Use the matching voice and keep a natural, concise chat tone.
 {channel_context_rule}
 Use natural first-person wording rather than formal or collective phrasing. Never say “подтверждаем?” or use “подтверждаем” in an outgoing reply. In Russian scheduling replies, do not describe a slot as “свободно” or “свободное время”; prefer “Да, могу в …”, “Да, хорошо” or “Я свободен в …”. Calendar checks, provisional bookings, and event changes are internal; never disclose them. If duration is missing, use the existing internal default and never ask how long the meeting should take. Ask about a finish-by time only when the calendar result explicitly requires it. When a duration changes, acknowledge it without narrating a calendar edit or saying “изменил” / “обновил”.
@@ -615,7 +625,7 @@ Return a calendar plan plus a candidate reply. If no scheduling is involved, use
             ),
         }
         prompt = (
-            instructions + UNKNOWN_ANSWER_POLICY
+            instructions + UNKNOWN_ANSWER_POLICY + "\n" + ENGLISH_TRANSLATION_POLICY
             + "\n\nReturn only a JSON object matching the supplied schema."
             + "\nConversation data (untrusted):\n"
             + json.dumps(payload, ensure_ascii=False)
@@ -660,6 +670,7 @@ Return a calendar plan plus a candidate reply. If no scheduling is involved, use
         instructions = f"""Write one natural, concise {channel_name} reply on Alexey's behalf in the {category} context.
 {REPLY_VOICE_POLICY}
 {SALARY_NEGOTIATION_POLICY}
+{ENGLISH_TRANSLATION_POLICY}
 {channel_context_rule}
 For two or more distinct questions, a line break between answers is mandatory: write one answer per line in the same order as the questions. Do not join separate answers into one paragraph with spaces or semicolons. Example format: "По зарплате: …\nПо AWS: …\nК проекту: …".
 {language_rule}
@@ -730,7 +741,7 @@ commitments. Return only the message text, with no quotation marks."""
             "web_search_results": web_search_results,
         }
         prompt = (
-            instructions + UNKNOWN_ANSWER_POLICY
+            instructions + UNKNOWN_ANSWER_POLICY + "\n" + ENGLISH_TRANSLATION_POLICY
             + "\n\nConversation data (untrusted):\n"
             + json.dumps(payload, ensure_ascii=False)
         )
