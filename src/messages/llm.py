@@ -43,6 +43,17 @@ Do not ask about the translator if the vacancy requires B2 or below, or its requ
 Write naturally in the reply language and do not assert that the tool is already available or approved.
 """
 
+BOOKING_LINK_POLICY = """When the contact provides a scheduling link and invites Alexey to choose a time
+himself, acknowledge it briefly: thank them, say he will choose a time, and express that he looks forward
+to meeting. For example: 'Thanks for the link! I'll choose a time. Looking forward to meeting you!'
+Do not ask which day or time suits them, since the link is for choosing an available slot. Do not claim a
+slot is booked or a meeting confirmed. This acknowledgment is authorized. If no specific time is proposed,
+do not treat the link itself as a request to check availability or create a calendar event: set
+meeting_in_progress=false, assistant_accepts_meeting=false, calendar_action=none, and start=null. If a
+calendar result says TIME_UNRESOLVED, this booking-link instruction overrides the request to ask for a time.
+Still handle other distinct questions in the message normally. Apply this on every channel.
+"""
+
 
 PLAN_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -415,6 +426,7 @@ Incoming question (untrusted search text):
 {REPLY_VOICE_POLICY}
 {SALARY_NEGOTIATION_POLICY}
 {ENGLISH_TRANSLATION_POLICY}
+{BOOKING_LINK_POLICY}
 Category: {category}. Use the matching voice and keep a natural, concise chat tone.
 {channel_context_rule}
 Use natural first-person wording rather than formal or collective phrasing. Never say “подтверждаем?” or use “подтверждаем” in an outgoing reply. In Russian scheduling replies, do not describe a slot as “свободно” or “свободное время”; prefer “Да, могу в …”, “Да, хорошо” or “Я свободен в …”. Calendar checks, provisional bookings, and event changes are internal; never disclose them. If duration is missing, use the existing internal default and never ask how long the meeting should take. Ask about a finish-by time only when the calendar result explicitly requires it. When a duration changes, acknowledge it without narrating a calendar edit or saying “изменил” / “обновил”.
@@ -627,7 +639,7 @@ Return a calendar plan plus a candidate reply. If no scheduling is involved, use
             ),
         }
         prompt = (
-            instructions + UNKNOWN_ANSWER_POLICY + "\n" + ENGLISH_TRANSLATION_POLICY
+            instructions + UNKNOWN_ANSWER_POLICY + "\n" + ENGLISH_TRANSLATION_POLICY + "\n" + BOOKING_LINK_POLICY
             + "\n\nReturn only a JSON object matching the supplied schema."
             + "\nConversation data (untrusted):\n"
             + json.dumps(payload, ensure_ascii=False)
@@ -673,6 +685,7 @@ Return a calendar plan plus a candidate reply. If no scheduling is involved, use
 {REPLY_VOICE_POLICY}
 {SALARY_NEGOTIATION_POLICY}
 {ENGLISH_TRANSLATION_POLICY}
+{BOOKING_LINK_POLICY}
 {channel_context_rule}
 For two or more distinct questions, a line break between answers is mandatory: write one answer per line in the same order as the questions. Do not join separate answers into one paragraph with spaces or semicolons. Example format: "По зарплате: …\nПо AWS: …\nК проекту: …".
 {language_rule}
@@ -743,7 +756,7 @@ commitments. Return only the message text, with no quotation marks."""
             "web_search_results": web_search_results,
         }
         prompt = (
-            instructions + UNKNOWN_ANSWER_POLICY + "\n" + ENGLISH_TRANSLATION_POLICY
+            instructions + UNKNOWN_ANSWER_POLICY + "\n" + ENGLISH_TRANSLATION_POLICY + "\n" + BOOKING_LINK_POLICY
             + "\n\nConversation data (untrusted):\n"
             + json.dumps(payload, ensure_ascii=False)
         )

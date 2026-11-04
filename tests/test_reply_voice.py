@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-from messages.llm import Responder
+from messages.llm import BOOKING_LINK_POLICY, Responder
 from messages.reply_api import ReplyAPI
 from messages.reply_voice import REPLY_VOICE_POLICY, needs_reply_voice_repair
 
@@ -26,6 +26,23 @@ class ScriptedResponder(Responder):
 
 
 class ReplyVoiceTest(unittest.TestCase):
+    def test_booking_link_policy_is_present_in_both_reply_paths(self):
+        now = datetime.now(ZoneInfo("Europe/Kyiv"))
+        for platform in ("telegram", "gmail", "djinni", "linkedin"):
+            with self.subTest(platform=platform):
+                responder = ScriptedResponder([
+                    json.dumps({"reply": "Thanks for the link! I'll choose a time.", "should_reply": True}),
+                    "Thanks for the link! I'll choose a time.",
+                ])
+                common = dict(model="test", category="recruiters", history=[],
+                              current_message="Book a call: https://example.com/booking", now=now,
+                              style_profile="", platform=platform)
+                asyncio.run(responder.plan(**common))
+                asyncio.run(responder.compose_with_calendar_result(
+                    **common, plan={}, calendar_result="TIME_UNRESOLVED",
+                ))
+                self.assertTrue(all(BOOKING_LINK_POLICY in prompt for prompt in responder.prompts))
+
     def test_detects_original_djinni_response_and_source_variants(self):
         for reply in (
             "Так, мав суміжний досвід. Формальної ролі в presales у резюме не зазначено.",
