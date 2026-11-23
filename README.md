@@ -64,7 +64,7 @@ model=gpt-6-luna effort=low
 model=opencode/big-pickle effort=medium
 ```
 
-Supported bio models are `gpt-6-luna`, `gpt-6-sol`,
+Supported bio models are `gpt-6-luna`, `gpt-6-sol`, `gpt-6.2-sol`,
 `opencode/muse-spark-1.3-contributor-free`, `opencode/big-pickle`,
 `opencode/mimo-v2.6-flash-free`, `opencode/nemotron-3.5-lightning-free`, and
 `opencode/ling-3.0-flash-fin-free`. Codex models accept `low`, `medium`, `high`,
