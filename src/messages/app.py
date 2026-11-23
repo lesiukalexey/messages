@@ -284,8 +284,13 @@ def direct_presence_reply(text: str) -> str | None:
 def is_direct_question(text: str) -> bool:
     if "?" in text or "？" in text:
         return True
-    return bool(re.match(
-        r"^\s*(?:а\s+)?(?:кто|что|где|куда|откуда|когда|почему|зачем|как|"
+    return bool(re.search(
+        r"\b(?:пришлите|пришли|отправьте|отправь|скиньте|скинь|напишите|напиши|"
+        r"подскажите|подскажи|сообщите|сообщи|укажите|укажи|дайте|дай|"
+        r"please\s+(?:send|share|provide|tell|let\s+me\s+know))\b",
+        text, re.IGNORECASE,
+    )) or bool(re.search(
+        r"(?:^|[.!\n])\s*(?:а\s+)?(?:кто|что|где|куда|откуда|когда|почему|зачем|как|"
         r"сколько|какой|какая|какие|можно\s+ли|можешь\s+ли|"
         r"who|what|where|when|why|how|which|can you|could you)\b",
         text,
@@ -3014,7 +3019,9 @@ async def run() -> None:
                     plan["reaction_emoji"] = "👍"
 
                 text_reply_required = (
-                    web_search_requested
+                    is_direct_question(event.raw_text)
+                    or bool(learning_question)
+                    or web_search_requested
                     or duration_followup_reply is not None
                     or availability_reply is not None
                     or calendar_boundary_reply is not None

@@ -37,6 +37,8 @@ class RecruiterReplyPolicyTest(unittest.TestCase):
         self.assertFalse(should_react_to_unanswered(plan, "Есть опыт AWS?", "Какой опыт AWS?"))
         self.assertFalse(should_react_to_unanswered(plan, "Есть опыт AWS?", ""))
         self.assertTrue(should_react_to_unanswered(plan, "Спасибо!", ""))
+        self.assertFalse(should_react_to_unanswered(plan, "Да, давайте в 14:00. Пришлите пожалуйста почту вашу - скину инвайт", ""))
+        self.assertFalse(should_react_to_unanswered(plan, "Yes, 2pm works. Please send your email", ""))
 
     def test_missing_aws_fact_does_not_create_an_experience_claim(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
