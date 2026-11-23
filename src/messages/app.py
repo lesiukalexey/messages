@@ -1543,6 +1543,10 @@ async def run() -> None:
         emoji: str,
         notify_on_success: bool = True,
     ) -> bool:
+        if emoji == "🤷":
+            store.message_state(settings.account_id, peer_id, event.message.id, "skipped")
+            store.audit(peer_id, "skipped", "no supported reply")
+            return False
         block_reason = await reply_policy_block(peer_id, force=True)
         if block_reason:
             store.message_state(settings.account_id, peer_id, event.message.id, "skipped")
@@ -3090,7 +3094,7 @@ async def run() -> None:
                     store.audit(peer_id, "skipped", "no supported reply")
                     return
                 if reply in REACTION_EMOJIS:
-                    if learning_question or is_direct_question(event.raw_text):
+                    if reply == "🤷" or learning_question or is_direct_question(event.raw_text):
                         store.message_state(settings.account_id, peer_id, event.message.id, "skipped")
                         store.audit(peer_id, "skipped", "no supported text answer")
                         return
@@ -3196,14 +3200,7 @@ async def run() -> None:
                                 ensure_ascii=False,
                             ),
                         )
-                        await react_to_incoming(
-                            event,
-                            peer_id,
-                            sender,
-                            category,
-                            session_started_at,
-                            "🤷",
-                        )
+                        store.message_state(settings.account_id, peer_id, event.message.id, "skipped")
                         return
                 store.audit(
                     peer_id,
