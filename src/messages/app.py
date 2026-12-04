@@ -1554,6 +1554,10 @@ async def run() -> None:
             store.message_state(settings.account_id, peer_id, event.message.id, "skipped")
             store.audit(peer_id, "skipped", f"{block_reason} before reaction")
             return False
+        if emoji == "🤷":
+            store.message_state(settings.account_id, peer_id, event.message.id, "skipped")
+            store.audit(peer_id, "skipped", "no supported reply")
+            return False
         if emoji not in REACTION_EMOJIS:
             emoji = "👍"
         await client(functions.messages.SendReactionRequest(
@@ -1976,17 +1980,17 @@ async def run() -> None:
             first_contact_status = store.setting(first_contact_key, "")
             if first_contact_status in ("blocked", "expired"):
                 return
+            try:
+                previous = await client.get_messages(
+                    peer_id, limit=1, max_id=event.message.id
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Could not check Telegram conversation history (peer_id=%s, %s)",
+                    peer_id, type(exc).__name__,
+                )
+                return
             if first_contact_status != "allowed":
-                try:
-                    previous = await client.get_messages(
-                        peer_id, limit=1, max_id=event.message.id
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "Could not check Telegram conversation history (peer_id=%s, %s)",
-                        peer_id, type(exc).__name__,
-                    )
-                    return
                 if previous:
                     store.set_setting(first_contact_key, "blocked")
                     logger.info(
@@ -1996,16 +2000,6 @@ async def run() -> None:
                     return
                 store.set_setting(first_contact_key, "allowed")
             else:
-                try:
-                    previous = await client.get_messages(
-                        peer_id, limit=1, max_id=event.message.id
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "Could not check Telegram conversation activity (peer_id=%s, %s)",
-                        peer_id, type(exc).__name__,
-                    )
-                    return
                 previous_message = previous[0] if previous else None
                 previous_date = getattr(previous_message, "date", None)
                 current_date = event.message.date
