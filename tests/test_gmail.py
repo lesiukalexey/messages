@@ -258,6 +258,17 @@ class GmailWorkerTest(unittest.TestCase):
         classification.assert_not_awaited()
         self.assertEqual(self.status(), 'skipped')
 
+    def test_djinni_reply_domain_skipped_without_classification(self):
+        for sender in ('alerts@reply.djinni.com', 'alerts@reply.djinni.co'):
+            with self.subTest(sender=sender):
+                self.state.set('incoming', 'pending')
+                self.gmail.thread.return_value = [mail(sender=sender)]
+                with patch('messages.gmail.classify', AsyncMock()) as classification:
+                    asyncio.run(process(self.gmail, self.state, self.api, 'incoming', 'thread', 'pending'))
+                classification.assert_not_awaited()
+                self.assertEqual(self.status(), 'skipped')
+                self.gmail.send.assert_not_called()
+
 
     def test_gmail_meeting_inside_two_hours_is_never_checked_or_booked(self):
         api = object.__new__(ReplyAPI)

@@ -413,6 +413,15 @@ Incoming question (untrusted search text):
         effort: str = "medium",
         reply_language: str | None = None,
     ) -> dict[str, Any]:
+        language_rule = (
+            f"Use the established conversation language, {reply_language}, for the reply. "
+            "Keep it even when incoming messages use another language."
+            if reply_language
+            else """Choose the reply language from the latest incoming message: reply in Russian to Russian or Ukrainian
+messages, and in English to English messages. Do not reply in Ukrainian. Ignore older messages'
+language when it differs from the latest incoming message.
+Before returning, verify both items in this internal checklist: the reply is Russian for Russian/Ukrainian input or English for English input, and it contains no Ukrainian wording. Do not include the checklist in the contact-facing reply."""
+        )
         channel_names = {"djinni": "Djinni", "linkedin": "LinkedIn", "gmail": "email"}
         channel_name = channel_names.get(platform, "Telegram")
         external_recruiter_channel = platform in channel_names
@@ -672,6 +681,15 @@ Return a calendar plan plus a candidate reply. If no scheduling is involved, use
         effort: str = "medium",
         reply_language: str | None = None,
     ) -> str:
+        language_rule = (
+            f"Use the established conversation language, {reply_language}, for the reply. "
+            "Keep it even when incoming messages use another language."
+            if reply_language
+            else """Choose the reply language from the latest incoming message: reply in Russian to Russian or Ukrainian
+messages, and in English to English messages. Do not reply in Ukrainian. Ignore older messages'
+language when it differs from the latest incoming message.
+Before returning, verify both items in this internal checklist: the reply is Russian for Russian/Ukrainian input or English for English input, and it contains no Ukrainian wording. Do not include the checklist in the contact-facing reply."""
+        )
         channel_names = {"djinni": "Djinni", "linkedin": "LinkedIn", "gmail": "email"}
         channel_name = channel_names.get(platform, "Telegram")
         external_recruiter_channel = platform in channel_names

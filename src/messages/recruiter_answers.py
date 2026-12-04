@@ -267,6 +267,13 @@ class RecruiterAnswers:
             document["learned_answers"] = learned
         if owners:
             document["owner_learned_answers"] = owners
+        if self.common_answers_path is not None:
+            try:
+                personal = _read_profile_document(self.common_answers_path.with_name("friends-unknown.yaml"))
+                if isinstance(personal, dict) and isinstance(personal.get("learned_answers"), dict):
+                    document["personal_learned_answers"] = personal["learned_answers"]
+            except (OSError, UnicodeError, yaml.YAMLError):
+                pass
         return yaml.safe_dump(
             self._without_secrets(document),
             allow_unicode=True,

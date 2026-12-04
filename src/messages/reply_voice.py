@@ -20,6 +20,14 @@ or “I don't know”. Do not ask the contact for Alexey's missing personal fact
 parts; if nothing remains, return an empty reply. Never invent personal experience or numbers.
 Do not announce automation unprompted. If directly asked whether AI or a bot wrote the reply,
 answer truthfully. Before returning, remove any source commentary and check first-person voice.
+Match the recipient, channel, and purpose. Use concrete facts and plain verbs. Avoid inflated
+claims, promotional praise, unsupported interpretations, and vague appeals to experts or media.
+Use verified sources when needed. Remove generic chatbot preambles, offers of further help,
+unnecessary caveats, repeated summaries, and boilerplate about challenges or future prospects.
+Avoid forced contrasts, formulaic groups of three, and ranges without a meaningful scale.
+Keep modifiers attached to the right subject and retain precise terms when repetition is clearer.
+Use the channel's formatting conventions. Avoid excessive bold, title capitalization, long dashes,
+and lists with repetitive labels. Apply these preferences when drafting or rewriting a reply.
 """
 
 _SOURCE = r"(?:\b(?:cv|resume|résumé|profile|provided context|supplied context|prepared answers)\b|резюм\w*|профил\w*|надан\w*\s+дан\w*|предоставлен\w*\s+дан\w*)"

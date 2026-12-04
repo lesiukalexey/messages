@@ -18,6 +18,7 @@ import pymysql
 from telethon import TelegramClient, events, functions, types, utils
 
 from .calendar import GoogleCalendar, meeting_too_soon
+from .approval import ReplyApprovals
 from .config import Settings
 from .chatrole_runtime import load_game as load_chatrole_game
 from .game_routing import selected_game_folder
@@ -252,7 +253,7 @@ def answers_for_category(
         return recruiter_answers.for_recruiter_message(message)
     if category in ("unknown", "friends"):
         source = category_answers.get(category)
-        return source.learned_answers_context() if source else []
+        return recruiter_answers.for_recruiter_message(message) + (source.learned_answers_context() if source else [])
     return []
 
 
@@ -1126,6 +1127,7 @@ async def run() -> None:
     settings.session_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     settings.session_path.parent.chmod(0o700)
     store = Store(settings.database_path, settings.account_id)
+    reply_approvals = ReplyApprovals(settings.database_path)
     store.initialize()
     black_castle_store: BlackCastleStore | None = None
     if settings.account_id == "personal" and settings.black_castle_bot_token:
@@ -1969,6 +1971,55 @@ async def run() -> None:
         sender = await event.get_sender()
         if not isinstance(sender, types.User) or sender.bot or sender.deleted or sender.is_self:
             return
+        async with locks.setdefault(peer_id, asyncio.Lock()):
+            first_contact_key = f"telegram_first_contact:{peer_id}"
+            first_contact_status = store.setting(first_contact_key, "")
+            if first_contact_status in ("blocked", "expired"):
+                return
+            if first_contact_status != "allowed":
+                try:
+                    previous = await client.get_messages(
+                        peer_id, limit=1, max_id=event.message.id
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Could not check Telegram conversation history (peer_id=%s, %s)",
+                        peer_id, type(exc).__name__,
+                    )
+                    return
+                if previous:
+                    store.set_setting(first_contact_key, "blocked")
+                    logger.info(
+                        "Skipped Telegram contact with previous conversation (peer_id=%s)",
+                        peer_id,
+                    )
+                    return
+                store.set_setting(first_contact_key, "allowed")
+            else:
+                try:
+                    previous = await client.get_messages(
+                        peer_id, limit=1, max_id=event.message.id
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Could not check Telegram conversation activity (peer_id=%s, %s)",
+                        peer_id, type(exc).__name__,
+                    )
+                    return
+                previous_message = previous[0] if previous else None
+                previous_date = getattr(previous_message, "date", None)
+                current_date = event.message.date
+                if (
+                    previous_date is not None
+                    and current_date is not None
+                    and current_date - previous_date > timedelta(minutes=30)
+                ):
+                    store.set_setting(first_contact_key, "expired")
+                    logger.info(
+                        "Skipped Telegram message after 30-minute conversation gap (peer_id=%s)",
+                        peer_id,
+                    )
+                    return
         if not await refresh_game_folders(force=True):
             if store.claim_message(settings.account_id, peer_id, event.message.id):
                 store.message_state(settings.account_id, peer_id, event.message.id, "skipped")
@@ -3243,6 +3294,17 @@ async def run() -> None:
                     store.message_state(settings.account_id, peer_id, event.message.id, "skipped")
                     store.audit(peer_id, "skipped", f"{block_reason} before send")
                     return
+                approved_reply = await asyncio.to_thread(
+                    reply_approvals.submit,
+                    "telegram",
+                    f"{settings.account_id}:{peer_id}",
+                    reply,
+                )
+                if approved_reply is None:
+                    store.message_state(settings.account_id, peer_id, event.message.id, "skipped")
+                    store.audit(peer_id, "owner_chose_manual_reply", str(event.message.id))
+                    return
+                reply = approved_reply
                 mark_assistant_send(peer_id, reply)
                 sent = await event.respond(reply)
                 store.message_state(settings.account_id, peer_id, event.message.id, "sent")

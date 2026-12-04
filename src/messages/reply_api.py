@@ -14,6 +14,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .calendar import GoogleCalendar, meeting_too_soon
+from .approval import ReplyApprovals
 from .config import Settings
 from .language import check_reply_language
 from .llm import Responder
@@ -167,6 +168,7 @@ class ReplyAPI:
         if not settings.reply_api_persona_id:
             raise RuntimeError("REPLY_API_PERSONA_ID must be configured")
         self.settings = settings
+        self.approvals = ReplyApprovals(settings.database_path)
         self.responder = Responder(settings)
         self.calendar = GoogleCalendar(
             settings.google_token_file, settings.timezone, settings.google_calendar_ids
@@ -273,6 +275,14 @@ class ReplyAPI:
                 event["effort"] = effort
                 event["model_source"] = model_source
                 response = await self._prepare_reply(event, answers, store, platform=platform)
+                if response.get("outcome") == "reply" and response.get("reply_text"):
+                    approved = await asyncio.to_thread(
+                        self.approvals.submit, platform,
+                        f"{profile_id}:{thread_id}", response["reply_text"],
+                    )
+                    if approved is None:
+                        response["outcome"] = "no_reply"
+                        response["reply_text"] = ""
             except Exception as exc:
                 store.finish_integration_request(
                     platform, account_id, profile_id, thread_id, message_id, "", failed=True
@@ -444,7 +454,10 @@ class ReplyAPI:
                         calendar_status = "free"
                         calendar_result = f"FREE at {interval}; no event created yet."
 
-        if action in {"check", "create"}:
+        if platform == "gmail" and calendar_status == "busy":
+            # Free/busy does not identify who is already booked for this slot.
+            reply = ""
+        elif action in {"check", "create"}:
             reply = await self.responder.compose_with_calendar_result(
                 model=event["model"],
                 category="recruiters",
@@ -553,6 +566,8 @@ def main() -> None:
         os.environ.pop(key, None)
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(message)s")
     api = ReplyAPI(settings)
+    import threading
+    threading.Thread(target=api.approvals.run_forever, name="reply-approvals", daemon=True).start()
     server = ReplyHTTPServer((settings.reply_api_host, settings.reply_api_port), api)
     logger.info("Private recruiter reply API listening on %s:%s", settings.reply_api_host, settings.reply_api_port)
     try:

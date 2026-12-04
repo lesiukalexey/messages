@@ -97,9 +97,13 @@ def body_text(message: dict[str, Any], *, limit: int | None = 8000) -> str:
 
 def automatic_mail(h: dict[str, str]) -> bool:
     sender = parseaddr(h.get('from', ''))[1].lower()
+    reply_to = parseaddr(h.get('reply-to', ''))[1].lower()
     local = sender.partition('@')[0]
     return bool(
         not sender or not h.get('message-id') or h.get('list-id')
+        or 'magic@djinni.co' in (sender, reply_to)
+        or any(address.rpartition('@')[2] in {'reply.djinni.com', 'reply.djinni.co'}
+               for address in (sender, reply_to))
         or h.get('auto-submitted', 'no').strip().lower() != 'no'
         or h.get('precedence', '').strip().lower() in {'bulk', 'list', 'junk'}
         or re.search(r'(^|[._-])(no[-_.]?reply|mailer[-_.]?daemon|postmaster)([._-]|$)', local)
@@ -375,7 +379,7 @@ async def process(gmail: Gmail, state: MailState, api: ReplyAPI, message_id: str
     code, response = await api.handle(event, platform='gmail')
     if code != 200:
         raise RuntimeError('recruiter reply generation failed')
-    if response['outcome'] != 'reply' or not response['reply_text']:
+    if response.get('calendar_status') == 'busy' or response['outcome'] != 'reply' or not response['reply_text']:
         state.set(message_id, 'skipped')
         return
     # Do not answer after a newer message, especially a manual owner reply.
